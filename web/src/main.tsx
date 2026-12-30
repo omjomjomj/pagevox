@@ -4,7 +4,7 @@ import { X } from 'lucide-react'
 import { Chapters, ImportZone } from './BookPanel'
 import { Controls, History } from './Controls'
 import { Header, Help } from './common'
-import { api, describe, sample, type Book, type Engine, type Job, type Settings, type Studio, type Recording, type Mode, type ScanResult } from './studio'
+import { api, describe, recordingForm, sample, type Profile, type Book, type Engine, type Job, type Settings, type Studio, type Recording, type Mode, type ScanResult } from './studio'
 import './style.css'
 
 function App() {
@@ -16,6 +16,10 @@ function App() {
   const [options, setOptions] = useState<Settings>({ engine: '', voice: '', speed: 1, format: 'mp3' })
   const [mode, setMode] = useState<Mode>('local')
   const [clip, setClip] = useState<Recording>()
+  const [profiles, setProfiles] = useState<Profile[]>([])
+  const [libraryRevision, refreshLibrary] = useState(0)
+  const [profileId, setProfileId] = useState('')
+  const [libraryMessage, libraryNotice] = useState('')
   const [allowed, setAllowed] = useState(false)
   const [job, setJob] = useState<Job | null>(null)
   const [pending, setPending] = useState<'import' | 'start' | null>(null)
@@ -38,6 +42,15 @@ function App() {
   }, [])
 
   useEffect(() => {
+    if (mode !== 'clone') return
+    let stale = false
+    api<Profile[]>('voices').then(items => {
+      if (!stale) setProfiles(items)
+    }).catch(e => { if (!stale) notify(describe(e)) })
+    return () => { stale = true }
+  }, [mode, libraryRevision])
+
+  useEffect(() => {
     if (!active || !job?.id) return
     const key = job.id
     let stale = false
@@ -46,6 +59,16 @@ function App() {
       try {
         const next = await api<Job>('jobs/' + key)
         if (stale) return
+        if (next.kind === 'save' && next.status === 'done' && next.profile) {
+          const saved = next.profile
+          setProfiles(all => [saved, ...all.filter(item => item.id !== saved.id)])
+          setClip(undefined)
+          setProfileId(saved.id)
+          refreshLibrary(v => v + 1)
+          libraryNotice('已儲存並選用「' + saved.name + '」')
+          setJob(null)
+          return
+        }
         setJob(next)
         if (next.status === 'failed' || next.status === 'cancelled') notify(next.message)
         if (next.status === 'running') timer = window.setTimeout(poll, 650)
@@ -61,7 +84,32 @@ function App() {
     return () => { stale = true; clearTimeout(timer) }
   }, [active, job?.id])
 
-  function reset() { setJob(null); notify('') }
+  function reset() { setJob(null); notify(''); libraryNotice('') }
+
+  async function saveVoice(name: string) {
+    if (!clip || mode !== 'clone' || locked) throw new Error('請先選擇參考錄音。')
+    setPending('start')
+    try {
+      const task = await api<Job>('voices', 'POST', recordingForm(clip, { name, engine: options.engine }))
+      reset()
+      setJob(task)
+    } finally { setPending(null) }
+  }
+
+  function selectProfile(id: string, list = profiles) {
+    const item = list.find(p => p.id === id)
+    const match = studio?.engines.find(e => e.mode === 'clone' && e.family === item?.family)
+    if (list !== profiles) {
+      setProfiles(list)
+      refreshLibrary(v => v + 1)
+    }
+    setProfileId(id)
+    if (item) setClip(undefined)
+    if (match && !studio?.engines.some(e => e.id === options.engine && e.family === item?.family)) {
+      setOptions(prev => ({ ...prev, engine: match.id, voice: match.voices[0].id }))
+    }
+    reset()
+  }
 
   function chooseMode(next: Mode, engine?: Engine) {
     if (locked || (next === mode && !engine)) return
@@ -70,6 +118,7 @@ function App() {
     if (next !== mode) {
       setAllowed(false)
       setClip(undefined)
+      setProfileId('')
     }
     setMode(next)
     reset()
@@ -85,8 +134,11 @@ function App() {
     notify(data.notes.join(' '))
   }
 
-  const canStart = Boolean(studio?.ready && selected.size && !locked && options.engine
-    && (mode !== 'clone' || clip) && (mode !== 'edge' || allowed))
+  const profile = profiles.find(p => p.id === profileId)
+  const engine = studio?.engines.find(e => e.mode === mode && e.id === options.engine)
+  const compatible = profile && engine?.family === profile.family
+  const canStart = Boolean(studio?.ready && selected.size && !locked && engine
+    && (mode !== 'clone' || clip || compatible) && (mode !== 'edge' || allowed))
 
   async function importFile(file?: File) {
     if (locked || !file) return
@@ -112,12 +164,9 @@ function App() {
     try {
       const chapters = book.chapters.filter((_, i) => selected.has(i))
       const payload = { ...options, preview, title: book.title, chapters: preview ? chapters.slice(0, 1) : chapters }
-      if (mode === 'clone' && clip) {
-        const form = new FormData()
-        const info = JSON.stringify({ ...payload, ownVoice: true, transcript: clip.transcript })
-        form.set('payload', new Blob([info], { type: 'application/json' }), 'book.json')
-        form.set('reference', clip.file, 'reference.' + clip.file.name.split('.').pop())
-        setJob(await api<Job>('jobs', 'POST', form))
+      if (mode === 'clone') {
+        const body = clip ? recordingForm(clip, payload) : { ...payload, ownVoice: true, profileId }
+        setJob(await api<Job>('jobs', 'POST', body))
       } else {
         setJob(await api<Job>('jobs', 'POST', mode === 'edge' ? { ...payload, allowOnline: allowed } : payload))
       }
@@ -151,7 +200,9 @@ function App() {
           </div>
           <Controls engines={studio?.engines || []} options={options} locked={locked}
             mode={mode} switchMode={chooseMode} scanned={scanComplete}
-            clip={clip} setClip={next => { setClip(next); reset() }}
+            profiles={profiles} profile={profile} selectProfile={selectProfile}
+            saveVoice={saveVoice} libraryMessage={libraryMessage}
+            clip={clip} setClip={next => { setClip(next); setProfileId(''); reset() }}
             allowed={allowed} setAllowed={next => { setAllowed(next); reset() }}
             update={next => { setOptions(next); reset() }} canStart={canStart}
             start={start} job={job} cancel={cancel} dismiss={reset} />

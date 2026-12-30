@@ -76,7 +76,7 @@ def create_app(data=None):
 
     def capabilities():
         public = [{k: value for k, value in e.items() if not k.startswith("_")} for e in studio.engines]
-        return dict(app="PageVox", version="1.1.0", engines=public, notes=notes,
+        return dict(app="PageVox", version="1.2.0", engines=public, notes=notes,
                     ready=bool(public and find_ffmpeg()), active=studio.current())
 
     @app.get("/api/studio")
@@ -108,8 +108,24 @@ def create_app(data=None):
             raise BookError("請先選擇電子書。")
         return jsonify(parse_book(book.filename, book.read(MAX_FILE + 1)))
 
-    @app.post("/api/jobs")
-    def create_job():
+    @app.get("/api/voices")
+    def voices():
+        return jsonify(studio.library.list())
+
+    @app.patch("/api/voices/<key>")
+    def rename_voice(key):
+        payload = request.get_json()
+        studio.library.rename(key, payload.get("name") if isinstance(payload, dict) else None)
+        return jsonify(studio.library.list())
+
+    @app.delete("/api/voices/<key>")
+    def remove_voice(key):
+        studio.library.remove(key)
+        return jsonify(studio.library.list())
+
+    @app.post("/api/voices", defaults={"save": True})
+    @app.post("/api/jobs", defaults={"save": False})
+    def create_job(save):
         if request.mimetype == "multipart/form-data":
             # Keep the original filename and recording out of both metadata and history.
             params = request.files.get("payload")
@@ -120,7 +136,10 @@ def create_app(data=None):
                 payload = json.loads(params.read().decode("utf-8"))
             except (ValueError, RecursionError) as exc:
                 raise RenderError("無法讀取朗讀設定。") from exc
-            return jsonify(studio.start(payload, audio_file)), 202
+            start = studio.save_voice if save else studio.start
+            return jsonify(start(payload, audio_file)), 202
+        if save:
+            raise RenderError("請先選擇要存入聲音庫的錄音。")
         return jsonify(studio.start(request.get_json())), 202
 
     @app.get("/api/jobs/<key>")
@@ -136,7 +155,7 @@ def create_app(data=None):
     @app.get("/api/jobs/<key>/audio")
     def audio(key):
         job = studio.get(key)
-        if not job or job["status"] != "done":
+        if not job or job["status"] != "done" or job.get("kind") == "save":
             abort(404)
         fmt = job["format"]
         path = studio.data / key / ("audio." + fmt)

@@ -35,7 +35,7 @@ export function Dialog({ title, close, children }: {
     dialog.showModal()
     return () => dialog.close()
   }, [])
-  return <dialog ref={ref} aria-labelledby="dialog-title" onCancel={close}
+  return <dialog ref={ref} aria-labelledby="dialog-title" onCancel={event => { event.preventDefault(); close() }}
     onClick={e => { if (e.target === ref.current) close() }}>
     <section className="dialog-body">
       <div className="row dialog-head">
@@ -57,7 +57,9 @@ export function Help({ close, notes }: { close: () => void; notes: string[] }) {
       <h3>掃描本機模型</h3>
       <p>在「朗讀設定」按「掃描模型」可重讀系統語音與 Qwen3-TTS 權重。可貼上額外的本機資料夾完整路徑。Base 用於聲音複製，其他模型提供預設音色。</p>
       <h3>我的聲音</h3>
-      <p>選擇 Qwen3-TTS Base，加入 3 至 30 秒的單人錄音。選填與內容一致的逐字稿有助於保留語氣。錄音只供本機模型使用，不加入聲音庫。切換來源或重新整理會清除選取。</p>
+      <p>選擇 Qwen3-TTS Base，加入 3 至 30 秒的單人錄音。選填與內容一致的逐字稿有助於保留語氣。錄音只供本機模型使用。切換來源或重新整理會清除未儲存的錄音。</p>
+      <h3>本機聲音庫</h3>
+      <p>確認錄音後按「存入聲音庫」，命名並儲存。下次在「我的聲音」選擇名稱即可試聽或生成。可重新命名或刪除，已生成的檔案不受影響。音色特徵存放在本機，若有逐字稿，會一併儲存逐字稿及可還原錄音內容的語音編碼。</p>
       <h3>Edge TTS</h3>
       <p>無需本機模型。確認同意後，試聽或生成時會將要朗讀的文字送往 Microsoft 線上語音服務。私人書稿請選本機模式。</p>
       <h3>下載有聲書</h3>

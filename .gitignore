@@ -1,5 +1,7 @@
 # Local state, books, voices and renders
 .pagevox*
+voice-library.sqlite3*
+.render-*/
 .env*
 .venv/
 data/

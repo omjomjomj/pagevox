@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, ChevronDown, Cloud, FileAudio, FolderSearch, Mic, Monitor, RotateCw, Upload, X } from 'lucide-react'
+import { Check, ChevronDown, Cloud, FileAudio, FolderSearch, HardDrive, Library, Mic, Monitor, Pencil, RotateCw, Save, Trash2, Upload, X } from 'lucide-react'
 import { Dialog } from './common'
-import { api, describe, type Engine, type Mode, type Option, type Recording, type ScanResult, type Settings } from './studio'
+import { api, describe, type Engine, type Mode, type Option, type Recording, type Profile, type ScanResult, type Settings } from './studio'
 
 function Select({ label, choices, value, change }: {
   label: string; choices: Option[]; value: string; change: (id: string) => void
@@ -38,9 +38,9 @@ function ScanDialog({ close, received, choose, path, setPath }: {
     if (!once.current) { once.current = true; void scan() }
   }, [])
   const report = result?.scan
-  return <Dialog title="掃描本機模型" close={close}>
+  return <Dialog title="掃描本機模型" close={() => { if (!busy) close() }}>
     <p className="muted">自動檢查系統語音、models 資料夾、模型快取與已設定的位置。可額外指定一個資料夾，不會下載模型。</p>
-    <form className="scan-form" onSubmit={e => { e.preventDefault(); void scan() }}>
+    <form className="scan-form" onSubmit={e => { e.preventDefault(); if (!busy) void scan() }}>
       <label>其他模型資料夾（選填）
         <input value={path} onChange={e => setPath(e.target.value)} placeholder="D:/TTS/models" disabled={busy} />
       </label>
@@ -141,6 +141,8 @@ export interface VoiceProps {
   engines: Engine[]; options: Settings; update: (v: Settings) => void; locked: boolean
   mode: Mode; switchMode: (mode: Mode, engine?: Engine) => void
   clip?: Recording; setClip: (value?: Recording) => void
+  profiles: Profile[]; profile?: Profile; selectProfile: (id: string, list?: Profile[]) => void
+  saveVoice: (name: string) => Promise<void>; libraryMessage: string
   allowed: boolean; setAllowed: (value: boolean) => void
   scanned: (result: ScanResult) => void
 }
@@ -157,10 +159,99 @@ export function Scanner({ locked, scanned, switchMode }: VoiceProps) {
   </>
 }
 
-export function VoiceSource({ engines, options, update, mode, switchMode, clip, setClip, allowed, setAllowed }: VoiceProps) {
+type LibraryAction = 'save' | 'rename' | 'remove'
+
+function VoiceEditor({ action, close, voice }: {
+  action: LibraryAction; close: () => void; voice: VoiceProps
+}) {
+  const { profile, clip, saveVoice, selectProfile } = voice
+  const [name, setName] = useState(action === 'rename' ? profile?.name || '' : '')
+  const [busy, setBusy] = useState(false)
+  const [error, warn] = useState('')
+  const deleting = action === 'remove'
+  const title = { save: '存入本機聲音庫', rename: '重新命名聲音', remove: '刪除聲音' }[action]
+  const submit = { save: '儲存並選用', rename: '儲存新名稱', remove: '確定刪除' }[action]
+  async function apply() {
+    if (busy) return
+    setBusy(true)
+    warn('')
+    try {
+      if (action === 'save') await saveVoice(name.trim())
+      else if (profile) {
+        const list = await api<Profile[]>('voices/' + profile.id, deleting ? 'DELETE' : 'PATCH',
+          deleting ? undefined : { name: name.trim() })
+        selectProfile(deleting ? '' : profile.id, list)
+      }
+      close()
+    } catch (e) { warn(describe(e)) }
+    finally { setBusy(false) }
+  }
+  return <Dialog title={title} close={() => { if (!busy) close() }}>
+    <form className="editor voice-editor" onSubmit={event => { event.preventDefault(); void apply() }}>
+      {deleting ? <p>確定要從本機聲音庫永久刪除「{profile?.name}」嗎？已生成的有聲書與試聽檔會保留。</p> :
+        <label>聲音名稱
+          <input type="text" value={name} placeholder="例如：我的說書聲" required maxLength={40}
+            autoComplete="off" onChange={event => setName(event.target.value)} />
+        </label>}
+      {action === 'save' && <div className="library-note">
+        <HardDrive aria-hidden="true" />
+        <div><strong>只儲存在這台電腦</strong>
+          <p>{clip?.transcript
+            ? '儲存音色特徵、語音編碼與逐字稿，語音編碼可還原錄音內容。'
+            : '只儲存音色特徵。'}不保留原始錄音檔。下次選擇這個名稱就能直接朗讀。</p>
+        </div>
+      </div>}
+      {error && <p role="alert">{error}</p>}
+      <div className="row">
+        <button type="button" className="button secondary" disabled={busy} onClick={close}>{deleting ? '保留' : '取消'}</button>
+        <button className="button primary" disabled={busy || (!deleting && !name.trim())}>
+          {busy ? '處理中…' : submit}
+        </button>
+      </div>
+    </form>
+  </Dialog>
+}
+
+function VoiceLibrary({ voice, current }: { voice: VoiceProps; current?: Engine }) {
+  const { profiles, profile, selectProfile, clip, setClip, libraryMessage } = voice
+  const [dialog, open] = useState(false)
+  const [action, edit] = useState<LibraryAction>()
+  return <div className="voice-library">
+    <div className="row library-head">
+      <strong><Library aria-hidden="true" />本機聲音庫</strong>
+      {profile ? <div className="library-tools">
+        <button onClick={() => edit('rename')}><Pencil />重新命名</button>
+        <button onClick={() => edit('remove')}><Trash2 />刪除</button>
+      </div> : clip && current ? <button onClick={() => edit('save')}><Save />存入聲音庫</button> : null}
+    </div>
+    {profiles.length > 0 && <div className="select-wrap">
+      <select aria-label="本機聲音庫" value={profile?.id || ''} onChange={event => selectProfile(event.target.value)}>
+        <option value="">選擇已儲存的聲音</option>
+        {profiles.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select>
+      <ChevronDown />
+    </div>}
+    {profile && profile.family !== current?.family &&
+      <p className="muted" role="alert">這個聲音需要 {profile.model}，請選擇或重新掃描相容模型。</p>}
+    {libraryMessage && <p className="library-success" role="status"><Check />{libraryMessage}</p>}
+    {current && <div className="clip-buttons">
+      <button className="clip-trigger" onClick={() => open(true)}>
+        {clip ? <FileAudio /> : <Upload />}<span>{clip ? clip.file.name : '上傳我的錄音'}</span>
+        {!clip && <small>3–30 秒</small>}
+      </button>
+      {clip && <button aria-label="移除錄音" className="icon-button" onClick={() => setClip()}><X /></button>}
+    </div>}
+    {!clip && !profiles.length && current &&
+      <p className="muted">上傳後可直接試聽，或命名儲存，下次從這裡選用。</p>}
+    {dialog && <RecordingDialog initial={clip} save={setClip} close={() => open(false)} />}
+    {action && <VoiceEditor action={action} close={() => edit(undefined)} voice={voice} />}
+  </div>
+}
+
+export function VoiceSource(voice: VoiceProps) {
+  const { engines, options, update, mode, switchMode, allowed, setAllowed } = voice
   const choices = engines.filter(e => e.mode === mode)
   const current = choices.find(e => e.id === options.engine)
-  const [dialog, open] = useState(false)
   return <>
     <div className="sources" role="group" aria-label="朗讀來源">
       {sources.map(({ mode: id, label, Icon }) =>
@@ -182,17 +273,8 @@ export function VoiceSource({ engines, options, update, mode, switchMode, clip, 
           我同意試聽與生成時，將要朗讀的文字傳送至 Microsoft 線上語音服務。
         </label>
       </div>}
-      {mode === 'clone' && <div className="field">
-        <span>參考錄音</span>
-        <div className="clip-buttons">
-          <button className="clip-trigger" onClick={() => open(true)}>
-            {clip ? <FileAudio /> : <Upload />}<span>{clip ? clip.file.name : '上傳我的錄音'}</span>
-            {!clip && <small>3–30 秒</small>}
-          </button>
-          {clip && <button aria-label="移除錄音" className="icon-button" onClick={() => setClip()}><X /></button>}
-        </div>
-        {dialog && <RecordingDialog initial={clip} save={setClip} close={() => open(false)} />}
-      </div>}
     </>}
+    {mode === 'clone' && (current || voice.profiles.length > 0) &&
+      <VoiceLibrary voice={voice} current={current} />}
   </>
 }

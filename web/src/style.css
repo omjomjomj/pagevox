@@ -225,6 +225,32 @@ textarea { height: min(38vh, 24rem); line-height: 1.8; resize: vertical; padding
 .clip-trigger svg { width: 1.32em }
 .clip-trigger span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 .clip-trigger small { margin-left: auto; font-weight: 450 }
+.voice-library { display: grid; grid-template-columns: minmax(0, 1fr); gap: .58rem }
+.library-head strong, .library-head button, .library-tools, .library-success {
+  display: flex; align-items: center; gap: .4rem;
+}
+.library-head { flex-wrap: wrap; gap: .4rem }
+.library-head strong { font-size: 1.39rem; font-weight: 650 }
+.library-head strong svg { width: 1.27em; height: 1.27em }
+.library-head button { color: #953812; font-weight: 600; font-size: 1.12rem; padding: .46rem .05rem }
+.library-tools { gap: .85rem }
+.library-head button svg, .library-success svg { height: 1.17em; width: 1.17em; flex: none }
+.library-head button:hover { text-decoration: underline }
+.library-head > button { background: #fff1e6; padding-inline: .65rem; border-radius: .55rem }
+.library-success { color: #25653c; font-size: 1.16rem; overflow-wrap: anywhere }
+.library-note {
+  display: flex; align-items: flex-start; gap: .8rem; border-radius: .8rem;
+  background: #f6f2ec; padding: 1rem 1.2rem; font-size: 1.26rem; line-height: 1.65;
+}
+.library-note svg { margin-top: .16em; flex-shrink: 0; color: #983b18 }
+.library-note p { margin-top: .2rem; font-size: 1.18rem; color: var(--soft) }
+.voice-editor { line-height: 1.65 }
+.voice-editor .row { justify-content: flex-end; flex-wrap: wrap }
+.voice-editor .button { font-size: 1.3rem }
+@media (max-width: 830px) {
+  .library-head button { min-height: 3rem; font-size: 1.2rem }
+  .library-note p { font-size: 1.26rem }
+}
 .record-form { display: grid; grid-template-columns: minmax(0,1fr); gap: 1.05rem }
 .record-form textarea { height: 7.5rem; line-height: 1.55; padding: .8rem; font-size: 1.2rem }
 .record-form .button { margin-left: auto }

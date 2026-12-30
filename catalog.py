@@ -132,7 +132,10 @@ def model_info(folder):
         for name in required))
     size = {"1b7": "1.7B", "0b6": "0.6B"}.get(cfg.get("tts_model_size"), "")
     key = hashlib.sha256(os.fsencode(str(folder))).hexdigest()[:12]
-    return {"key": key, "kind": kind, "name": f"Qwen3-TTS {size} {KINDS[kind]}".replace("  ", " "),
+    family = ("qwen3-12hz-" + size if size and cfg.get("tokenizer_type") == "qwen3_tts_tokenizer_12hz"
+              else "qwen-" + key)
+    return {"key": key, "kind": kind, "family": family,
+            "name": f"Qwen3-TTS {size} {KINDS[kind]}".replace("  ", " "),
             "path": str(folder), "size": size, "complete": complete}
 
 
@@ -215,5 +218,5 @@ def qwen_catalog(extra=None):
         engine_id = "qwen-" + model["key"]
         model["engine"] = engine_id
         result.append({"id": engine_id, "name": label, "mode": mode, "voices": voices,
-                       "_runtime": params})
+                       "_runtime": params, **({"family": model["family"]} if mode == "clone" else {})})
     return result, notes, report

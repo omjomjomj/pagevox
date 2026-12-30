@@ -13,6 +13,7 @@ import uuid
 from books import MAX_CHAPTERS, MAX_CHARS, clean, chunks, title_of
 from voices import Cancelled, RenderError, SPEAKERS, find_ffmpeg, qwen_voice, stop_child
 from audio_sources import decode_reference, edge_voice
+from voice_library import VoiceLibrary
 
 FORMATS = {
     "mp3": ["-c:a", "libmp3lame", "-b:a", "96k"],
@@ -174,52 +175,90 @@ class Studio:
     """A single local render slot prevents concurrent model loads on one GPU."""
     def __init__(self, data, engines):
         self.data = Path(data).resolve()
-        self.data.mkdir(parents=True, exist_ok=True)
+        self.data.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.engines = engines
+        self.library = VoiceLibrary(self.data)
         self.lock = threading.Lock()
         self.active = None
         self.cancel = None
         self.recent = {}
         self.history()  # Expire old previews even if the history tab is never opened.
 
+    @staticmethod
+    def _recording(payload, upload):
+        if upload is None:
+            raise RenderError("請先選擇一段自己的錄音。")
+        transcript = payload.get("transcript", "")
+        if not isinstance(transcript, str) or len(transcript) > 800:
+            raise RenderError("錄音逐字稿最多 800 字。")
+        return dict(reference=decode_reference(upload), transcript=clean(transcript))
+
+    def save_voice(self, payload, upload):
+        if not isinstance(payload, dict) or payload.get("ownVoice") is not True:
+            raise RenderError("請先確認錄音是自己的聲音或已取得使用授權。")
+        engine = next((e for e in self.engines if e["id"] == payload.get("engine")
+                       and e.get("mode") == "clone"), None)
+        if not engine or "profileId" in payload:
+            raise RenderError("請選擇本機 Qwen3-TTS Base 模型及新錄音。")
+        name = self.library.available_name(payload.get("name"))
+        recording = self._recording(payload, upload)
+        job = dict(id=uuid.uuid4().hex, kind="save", engine=engine["id"], title=name,
+                   status="running", progress=0, message="正在建立音色特徵")
+        speaker = partial(qwen_voice, config=engine["_runtime"], extract=True, **recording)
+        return self._enqueue(job, None, None, speaker, engine)
+
     def start(self, payload, upload=None):
         registry = self.engines
         job, chapters = validate(payload, registry)
         engine = next(e for e in registry if e["id"] == job["engine"])
         mode = job["mode"]
-        transcript = payload.get("transcript", "")
-        if mode != "clone" and (upload is not None or transcript or payload.get("ownVoice")):
-            raise RenderError("個人錄音只能用於本機聲音複製。")
+        if mode != "clone" and (upload is not None or payload.get("transcript")
+                                or payload.get("ownVoice") or "profileId" in payload):
+            raise RenderError("個人錄音及聲音庫只能用於本機聲音複製。")
         if mode == "clone":
-            if upload is None:
-                raise RenderError("請先選擇一段自己的錄音。")
-            if not isinstance(transcript, str) or len(transcript) > 800:
-                raise RenderError("錄音逐字稿最多 800 字。")
-            reference = decode_reference(upload)
             driver = "qwen"
-            speaker = partial(qwen_voice, config=engine["_runtime"],
-                              reference=reference, transcript=clean(transcript))
+            if "profileId" in payload:
+                if upload is not None or "transcript" in payload:
+                    raise RenderError("請選擇聲音庫中的聲音或一段新錄音，不能同時使用。")
+                job["speaker"], profile = self.library.load(payload["profileId"], engine)
+                speaker = partial(qwen_voice, config=engine["_runtime"], profile=profile)
+            else:
+                speaker = partial(qwen_voice, config=engine["_runtime"], **self._recording(payload, upload))
         elif mode == "edge":
             driver, speaker = "edge", edge_voice
         elif "_runtime" in engine:
             driver, speaker = "qwen", partial(qwen_voice, config=engine["_runtime"])
         else:
             driver, speaker = job["engine"], SPEAKERS[job["engine"]]
+        return self._enqueue(job, chapters, driver, speaker)
+
+    def _enqueue(self, job, chapters, driver, speaker, save_engine=None):
         with self.lock:
             if self.active:
                 raise RenderError("已有工作進行中，請稍候或先取消。")
             self.active, self.cancel = job, threading.Event()
-            threading.Thread(target=self._run, args=(job, chapters, self.cancel, driver, speaker),
+            threading.Thread(target=self._run, args=(job, chapters, self.cancel, driver, speaker, save_engine),
                              daemon=True, name="pagevox-render").start()
             return dict(job)
 
-    def _run(self, job, chapters, cancel, driver, speaker):
+    def _run(self, job, chapters, cancel, driver, speaker, save_engine):
         def update(**values):
             with self.lock:
                 job.update(values)
         try:
             with tempfile.TemporaryDirectory(prefix=".render-", dir=self.data, ignore_cleanup_errors=True) as temp:
                 folder = Path(temp)
+                if save_engine is not None:
+                    with speaker("reference", folder, cancel) as prompt:
+                        update(progress=90, message="正在儲存聲音")
+                    with self.lock:
+                        if cancel.is_set():
+                            raise Cancelled
+                        item = self.library.add(job["title"], save_engine, prompt)
+                        job.update(status="done", progress=100, message="已存入聲音庫", profile=item)
+                        self.recent[job["id"]] = dict(job)
+                        self.active = self.cancel = None
+                    return
                 ready = folder / "ready"
                 ready.mkdir()
                 output = ready / ("audio." + job["format"])
@@ -234,7 +273,7 @@ class Studio:
                     job.update(finished)
                     self.active = self.cancel = None
         except Cancelled:
-            update(status="cancelled", message="已取消生成")
+            update(status="cancelled", message="已取消儲存" if save_engine else "已取消生成")
         except RenderError as exc:
             update(status="failed", message=str(exc))
         except Exception as exc:
@@ -244,8 +283,8 @@ class Studio:
             with self.lock:
                 if job["status"] != "done":
                     self.recent[job["id"]] = dict(job)
-                    if len(self.recent) > 50:
-                        self.recent.pop(next(iter(self.recent)))
+                while len(self.recent) > 50:
+                    self.recent.pop(next(iter(self.recent)))
                 if self.active is job:
                     self.active = self.cancel = None
 
@@ -279,7 +318,7 @@ class Studio:
 
     def delete(self, key):
         item = self.get(key)
-        if not item or item["status"] != "done":
+        if not item or item["status"] != "done" or item.get("kind") == "save":
             return False
         with self.lock:
             folder = self.data / key

@@ -2,7 +2,8 @@ export interface Chapter { title: string; text: string }
 export interface Book { title: string; chapters: Chapter[]; skipped?: number }
 export interface Option { id: string; name: string }
 export type Mode = 'local' | 'edge' | 'clone'
-export interface Engine extends Option { voices: Option[]; mode: Mode }
+export interface Engine extends Option { voices: Option[]; mode: Mode; family?: string }
+export interface Profile extends Option { family: string; model: string; created: number }
 export interface Recording { file: File; transcript: string }
 export interface DetectedModel {
   key: string; kind: string; name: string; path: string; complete: boolean; engine?: string
@@ -12,7 +13,9 @@ export interface ScanResult extends Studio {
 }
 export interface Settings { engine: string; voice: string; speed: number; format: string }
 export interface Job extends Settings {
-  mode?: Mode;
+  mode?: Mode
+  kind?: 'save'
+  profile?: Profile
   id: string; title: string; model: string; speaker: string; total: number; size?: number
   progress: number; preview: boolean; created: number; message: string
   status: 'running' | 'failed' | 'cancelled' | 'done'
@@ -42,6 +45,14 @@ export async function api<T>(url: string, method = 'GET', data?: unknown): Promi
     throw error
   }
   return result
+}
+
+export function recordingForm(clip: Recording, payload: object) {
+  const form = new FormData()
+  const info = JSON.stringify({ ...payload, ownVoice: true, transcript: clip.transcript })
+  form.set('payload', new Blob([info], { type: 'application/json' }), 'request.json')
+  form.set('reference', clip.file, 'reference.' + clip.file.name.split('.').pop())
+  return form
 }
 
 export function describe(error: unknown) {

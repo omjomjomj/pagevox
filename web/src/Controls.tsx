@@ -53,10 +53,12 @@ export function Controls({ canStart, start, cancel, job, dismiss, ...voices }: V
     </fieldset>
     <div className="actions" aria-live="polite">
       {job?.status === 'running' ? <div className="progress">
-        <div className="row"><strong>{job.message}</strong><span>{job.progress}%</span></div>
+        <div className="row"><strong>{job.message}</strong>{job.kind !== 'save' && <span>{job.progress}%</span>}</div>
         {job.engine.startsWith('qwen') && job.progress === 0 && <p className="muted">模型載入與首段合成可能需要幾分鐘。</p>}
-        <progress value={job.progress} max="100" />
-        <button className="button secondary" onClick={cancel} disabled={job.message === '正在取消'}>取消生成</button>
+        <progress value={job.kind === 'save' ? undefined : job.progress} max="100" />
+        <button className="button secondary" onClick={cancel} disabled={job.message === '正在取消'}>
+          {job.kind === 'save' ? '取消儲存' : '取消生成'}
+        </button>
       </div> : <>
         {job?.status === 'done' && <div className="result">
           <div className="row"><strong>{job.preview ? '試聽片段' : job.title + ' · 已完成'}</strong>

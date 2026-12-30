@@ -123,7 +123,7 @@ def stop_child(proc):
 
 
 @contextmanager
-def qwen_voice(voice, folder, cancel, *, config, reference=None, transcript=""):
+def qwen_voice(voice, folder, cancel, *, config, reference=None, transcript="", profile=None, extract=False):
     # Traditional characters can trigger Cantonese even with language="Chinese".
     # Adapt only the Mandarin model input, never the manuscript or chapter titles.
     from opencc import OpenCC
@@ -131,37 +131,61 @@ def qwen_voice(voice, folder, cancel, *, config, reference=None, transcript=""):
     with (folder / "worker.log").open("wb") as logs:
         proc = subprocess.Popen(
             [config["python"], "-I", str(ROOT / "qwen_worker.py"), voice],
-            stdin=subprocess.PIPE, stdout=logs, stderr=logs, cwd=folder,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE if extract else logs, stderr=logs, cwd=folder,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        path = folder / "part.wav"
-
         def speak(text):
             try:
                 proc.stdin.write(json.dumps(convert(text)).encode("ascii") + b"\n")
                 proc.stdin.flush()
             except (BrokenPipeError, OSError) as exc:
                 raise RenderError("無法連線到 Qwen3-TTS，請檢查模型環境。") from exc
+            path = folder / "part.wav"
+            wait_for(path)
+            return read_pcm(path, 24000)
+
+        def wait_for(path):
             start = time.monotonic()
             while not path.is_file():
                 if cancel.wait(0.1):
                     raise Cancelled
-                if proc.poll() is not None:
+                if proc.poll() is not None and not path.is_file():
                     raise RenderError("Qwen3-TTS 合成失敗，請確認模型、套件及可用記憶體。")
                 if time.monotonic() - start > 1800:
                     raise RenderError("單段合成已超過 30 分鐘，請縮短文字或確認 GPU 設定。")
-            return read_pcm(path, 24000)
 
         try:
-            # Private data travels only through the worker pipe. No CLI arguments, metadata or cache.
-            header = {"runtime": config}
-            if voice == "reference":
+            # Private inputs travel through the worker pipe, never CLI arguments or job metadata.
+            header = {"runtime": config, "extract": extract}
+            if profile is not None:
+                header["profile"] = profile
+            elif voice == "reference":
                 header["reference"] = base64.b64encode(reference).decode("ascii")
                 header["transcript"] = convert(transcript)
             proc.stdin.write(json.dumps(header).encode("ascii") + b"\n")
             proc.stdin.flush()
-            yield 24000, speak
+            if extract:
+                # Drain the output even for large prompts. Do not put transcript or codec data on disk.
+                deadline = time.monotonic() + 1800
+                while True:
+                    if cancel.is_set():
+                        raise Cancelled
+                    if time.monotonic() > deadline:
+                        raise RenderError("建立音色逾時，請檢查模型設定。")
+                    try:
+                        raw, _ = proc.communicate(timeout=.3)
+                        break
+                    except subprocess.TimeoutExpired:
+                        continue
+                _, marker, result = raw.rpartition(b"\nPAGEVOX_PROFILE ")
+                if proc.returncode or not marker:
+                    raise RenderError("建立音色失敗，請檢查模型、套件及可用記憶體。")
+                yield result.partition(b"\n")[0].decode("ascii")
+            else:
+                yield 24000, speak
         finally:
             stop_child(proc)
+            if proc.stdout and not proc.stdout.closed:
+                proc.communicate()
 
 
 SPEAKERS = {"sapi": sapi_voice}
