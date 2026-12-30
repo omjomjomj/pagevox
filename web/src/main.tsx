@@ -4,7 +4,7 @@ import { X } from 'lucide-react'
 import { Chapters, ImportZone } from './BookPanel'
 import { Controls, History } from './Controls'
 import { Header, Help } from './common'
-import { api, describe, sample, type Book, type Job, type Settings, type Studio } from './studio'
+import { api, describe, sample, type Book, type Engine, type Job, type Settings, type Studio, type Recording, type Mode, type ScanResult } from './studio'
 import './style.css'
 
 function App() {
@@ -14,6 +14,9 @@ function App() {
   const [book, setBook] = useState(sample)
   const [selected, select] = useState(() => new Set(sample.chapters.keys()))
   const [options, setOptions] = useState<Settings>({ engine: '', voice: '', speed: 1, format: 'mp3' })
+  const [mode, setMode] = useState<Mode>('local')
+  const [clip, setClip] = useState<Recording>()
+  const [allowed, setAllowed] = useState(false)
   const [job, setJob] = useState<Job | null>(null)
   const [pending, setPending] = useState<'import' | 'start' | null>(null)
   const [message, notify] = useState('')
@@ -22,8 +25,12 @@ function App() {
 
   useEffect(() => {
     api<Studio>('studio').then(data => {
-      const engine = data.engines[0]
-      if (engine) setOptions(v => ({ ...v, engine: engine.id, voice: engine.voices[0].id }))
+      const engine = data.engines.find(e => e.id === data.active?.engine)
+        || data.engines.find(e => e.mode === 'local') || data.engines.find(e => e.mode === 'edge') || data.engines[0]
+      if (engine) {
+        setMode(engine.mode)
+        setOptions(v => ({ ...v, engine: engine.id, voice: engine.voices[0].id }))
+      }
       setStudio(data)
       setJob(data.active)
       if (data.notes.length) notify(data.notes.join(' '))
@@ -56,6 +63,31 @@ function App() {
 
   function reset() { setJob(null); notify('') }
 
+  function chooseMode(next: Mode, engine?: Engine) {
+    if (locked || (next === mode && !engine)) return
+    const chosen = engine || studio?.engines.find(e => e.mode === next)
+    setOptions(prev => ({ ...prev, engine: chosen?.id || '', voice: chosen?.voices[0].id || '' }))
+    if (next !== mode) {
+      setAllowed(false)
+      setClip(undefined)
+    }
+    setMode(next)
+    reset()
+  }
+
+  function scanComplete(data: ScanResult) {
+    setStudio(data)
+    if (!data.engines.some(e => e.id === options.engine)) {
+      const first = data.engines.find(e => e.mode === mode)
+      setOptions(prev => ({ ...prev, engine: first?.id || '', voice: first?.voices[0].id || '' }))
+      reset()
+    }
+    notify(data.notes.join(' '))
+  }
+
+  const canStart = Boolean(studio?.ready && selected.size && !locked && options.engine
+    && (mode !== 'clone' || clip) && (mode !== 'edge' || allowed))
+
   async function importFile(file?: File) {
     if (locked || !file) return
     if (file.size > 50 * 1024 ** 2) return notify('檔案超過 50 MB，請分冊匯入。')
@@ -65,6 +97,7 @@ function App() {
     try {
       const next = await api<Book>('import', 'POST', data)
       setBook(next)
+      setAllowed(false)
       select(new Set(next.chapters.keys()))
       reset()
       if (next.skipped) notify('已略過 ' + next.skipped + ' 頁沒有文字的 PDF 頁面。')
@@ -73,15 +106,21 @@ function App() {
   }
 
   async function start(preview: boolean) {
-    if (locked || !selected.size) return
+    if (!canStart) return
     setPending('start')
     reset()
     try {
       const chapters = book.chapters.filter((_, i) => selected.has(i))
-      const next = await api<Job>('jobs', 'POST', {
-        ...options, preview, title: book.title, chapters: preview ? chapters.slice(0, 1) : chapters,
-      })
-      setJob(next)
+      const payload = { ...options, preview, title: book.title, chapters: preview ? chapters.slice(0, 1) : chapters }
+      if (mode === 'clone' && clip) {
+        const form = new FormData()
+        const info = JSON.stringify({ ...payload, ownVoice: true, transcript: clip.transcript })
+        form.set('payload', new Blob([info], { type: 'application/json' }), 'book.json')
+        form.set('reference', clip.file, 'reference.' + clip.file.name.split('.').pop())
+        setJob(await api<Job>('jobs', 'POST', form))
+      } else {
+        setJob(await api<Job>('jobs', 'POST', mode === 'edge' ? { ...payload, allowOnline: allowed } : payload))
+      }
     } catch (e) { notify(describe(e)) }
     finally { setPending(null) }
   }
@@ -93,7 +132,7 @@ function App() {
   }
 
   return <>
-    <Header history={history} navigate={navigate} studio={studio} help={() => showHelp(true)} />
+    <Header mode={mode} history={history} navigate={navigate} studio={studio} help={() => showHelp(true)} />
     <main className="container">
       <h1>{history ? '生成紀錄' : '有聲書工作臺'}</h1>
       {message && <div className="notice row" role="alert">{message}
@@ -111,7 +150,10 @@ function App() {
               }} />
           </div>
           <Controls engines={studio?.engines || []} options={options} locked={locked}
-            update={next => { setOptions(next); reset() }} canStart={!!studio?.ready && selected.size > 0 && !locked}
+            mode={mode} switchMode={chooseMode} scanned={scanComplete}
+            clip={clip} setClip={next => { setClip(next); reset() }}
+            allowed={allowed} setAllowed={next => { setAllowed(next); reset() }}
+            update={next => { setOptions(next); reset() }} canStart={canStart}
             start={start} job={job} cancel={cancel} dismiss={reset} />
         </div>}
     </main>

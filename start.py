@@ -23,7 +23,7 @@ def check_studio():
     from app import create_app
     response = create_app().test_client().get("/api/studio")
     if response.status_code != 200 or not response.json["ready"]:
-        raise SystemExit("No local voice found. Configure a Windows voice or .pagevox.json.")
+        raise SystemExit("No usable engine. Check FFmpeg, edge-tts, SAPI or .pagevox.json.")
     print("PageVox is ready.")
 
 
@@ -42,7 +42,7 @@ def main():
             venv.create(ENV, with_pip=True)
         return subprocess.call([str(PYTHON), str(ROOT / "start.py"), *sys.argv[1:]])
 
-    deps = ["flask", "waitress", "pypdf", "bs4", "defusedxml", "opencc"]
+    deps = ["flask", "waitress", "pypdf", "bs4", "defusedxml", "opencc", "edge_tts"]
     if os.name == "nt":
         deps += ["win32com"]
     if not all(importlib.util.find_spec(dep) for dep in deps):

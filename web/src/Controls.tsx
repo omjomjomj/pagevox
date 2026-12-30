@@ -1,21 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDownToLine, ChevronDown, Play, Trash2, X } from 'lucide-react'
-import { api, audioUrl, describe, type Engine, type Job, type Option, type Settings } from './studio'
+import { ArrowDownToLine, Play, Trash2, X } from 'lucide-react'
+import { api, audioUrl, describe, type Job } from './studio'
 import { Dialog, Wave } from './common'
 
-function Select({ label, choices, value, change }: {
-  label: string; choices: Option[]; value: string; change: (id: string) => void
-}) {
-  return <label className="field">{label}
-    <span className="select-wrap">
-      <select value={value} onChange={event => change(event.target.value)}>
-        {!choices.length && <option value="">尚未偵測到</option>}
-        {choices.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-      </select>
-      <ChevronDown />
-    </span>
-  </label>
-}
+import { Scanner, VoiceSource, type VoiceProps } from './VoiceSource'
 
 function Player({ job }: { job: Job }) {
   const audio = useRef<HTMLAudioElement>(null)
@@ -33,24 +21,21 @@ function Player({ job }: { job: Job }) {
   </div>
 }
 
-export function Controls({ engines, options, update, canStart, locked, start, cancel, job, dismiss }: {
-  engines: Engine[]; options: Settings; update: (v: Settings) => void; canStart: boolean; locked: boolean
-  start: (preview: boolean) => void; cancel: () => void; job: Job | null; dismiss: () => void
+export function Controls({ canStart, start, cancel, job, dismiss, ...voices }: VoiceProps & {
+  canStart: boolean; start: (preview: boolean) => void; cancel: () => void
+  job: Job | null; dismiss: () => void
 }) {
-  const engine = engines.find(e => e.id === options.engine)
+  const { options, locked, update } = voices
   const { speed } = options
   return <section className="panel settings">
-    <h2>
+    <div className="settings-head"><h2>
       <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeLinecap="round" aria-hidden="true">
         <path d="M1 6h5m6 0h15M1 14h15m6 0h5M1 22h8m6 0h12" />
         <circle cx="9" cy="6" r="3"/><circle cx="19" cy="14" r="3"/><circle cx="12" cy="22" r="3"/>
       </svg>朗讀設定
-    </h2>
-    <fieldset disabled={locked || !engine}>
-      <Select label="本機模型" value={options.engine} choices={engines} change={id =>
-        update({ ...options, engine: id, voice: engines.find(e => e.id === id)!.voices[0].id })} />
-      <Select label="朗讀聲音" value={options.voice} choices={engine?.voices || []}
-        change={voice => update({ ...options, voice })} />
+    </h2><Scanner {...voices} /></div>
+    <fieldset disabled={locked}>
+      <VoiceSource {...voices} />
       <label className="field speed">
         <span className="row">語速<output>{speed.toFixed(1)} ×</output></span>
         <input type="range" aria-label="語速" min="0.6" max="1.5" step="0.1" value={speed}
@@ -69,6 +54,7 @@ export function Controls({ engines, options, update, canStart, locked, start, ca
     <div className="actions" aria-live="polite">
       {job?.status === 'running' ? <div className="progress">
         <div className="row"><strong>{job.message}</strong><span>{job.progress}%</span></div>
+        {job.engine.startsWith('qwen') && job.progress === 0 && <p className="muted">模型載入與首段合成可能需要幾分鐘。</p>}
         <progress value={job.progress} max="100" />
         <button className="button secondary" onClick={cancel} disabled={job.message === '正在取消'}>取消生成</button>
       </div> : <>
@@ -122,7 +108,7 @@ export function History({ back, removed, active }: {
       <div className="metadata">
         <h2>{job.title}</h2>
         <p>{new Date(job.created * 1000).toLocaleString('zh-TW')} · {job.total} 章 · {job.speed.toFixed(1)}×</p>
-        <p>{job.speaker} · {((job.size || 0) / 1048576).toFixed(2)} MB</p>
+        <p>{job.mode === 'edge' ? 'Edge TTS · ' : job.mode === 'clone' ? 'Qwen3-TTS · ' : ''}{job.speaker} · {((job.size || 0) / 1048576).toFixed(2)} MB</p>
       </div>
       <Player job={job} />
       <button className="icon-button" aria-label={'刪除' + job.title} onClick={() => ask(job)}><Trash2 /></button>

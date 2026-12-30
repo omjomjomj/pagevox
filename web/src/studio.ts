@@ -1,9 +1,18 @@
 export interface Chapter { title: string; text: string }
 export interface Book { title: string; chapters: Chapter[]; skipped?: number }
 export interface Option { id: string; name: string }
-export interface Engine extends Option { voices: Option[] }
+export type Mode = 'local' | 'edge' | 'clone'
+export interface Engine extends Option { voices: Option[]; mode: Mode }
+export interface Recording { file: File; transcript: string }
+export interface DetectedModel {
+  key: string; kind: string; name: string; path: string; complete: boolean; engine?: string
+}
+export interface ScanResult extends Studio {
+  scan: { visited: number; skipped: number; truncated: boolean; runtime: boolean; models: DetectedModel[] }
+}
 export interface Settings { engine: string; voice: string; speed: number; format: string }
 export interface Job extends Settings {
+  mode?: Mode;
   id: string; title: string; model: string; speaker: string; total: number; size?: number
   progress: number; preview: boolean; created: number; message: string
   status: 'running' | 'failed' | 'cancelled' | 'done'

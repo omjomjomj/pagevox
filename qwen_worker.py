@@ -1,4 +1,5 @@
 """Isolated Qwen3-TTS worker. One request at a time, one model load per book."""
+import base64
 import hashlib
 import json
 import os
@@ -19,8 +20,9 @@ REFERENCE = "窗外的风停了，远方的灯塔亮起来。让我们一起翻�
 
 
 def main():
-    config = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8-sig"))
-    voice = sys.argv[2]
+    header = json.loads(sys.stdin.buffer.readline())
+    config = header["runtime"]
+    voice = sys.argv[1]
     # A separate PyTorch installation may provide the CUDA build.
     import numpy as np
     import torch
@@ -39,7 +41,21 @@ def main():
             local_files_only=True)
 
     torch.manual_seed(42)
-    if "base" in config and voice in STYLES:
+    if voice == "reference":
+        # Condition once for this book. The reference is decoded locally and never cached.
+        model = load(config["model"])
+        audio = np.frombuffer(base64.b64decode(header.pop("reference")), dtype="<i2")
+        transcript = header.pop("transcript")
+        prompt = model.create_voice_clone_prompt(
+            ref_audio=(audio.astype(np.float32) / 32768, 24000),
+            ref_text=transcript or None, x_vector_only_mode=not bool(transcript))
+        del audio, transcript
+
+        def speak(text):
+            language = "Chinese" if any("\u4e00" <= ch <= "\u9fff" for ch in text) else "Auto"
+            return model.generate_voice_clone(text=text, language=language,
+                                              voice_clone_prompt=prompt, max_new_tokens=1500)
+    elif "base" in config and voice in STYLES:
         # Use only our synthesized reference. Reuse its conditioning for every chunk.
         import gc
         # Cache only the built-in synthetic reference, never user text or audio.
@@ -64,6 +80,12 @@ def main():
         def speak(text):
             return model.generate_voice_clone(text=text, language="Chinese",
                                               voice_clone_prompt=prompt, max_new_tokens=1500)
+    elif voice in STYLES:
+        model = load(config["model"])
+
+        def speak(text):
+            return model.generate_voice_design(text=text, language="Chinese",
+                                               instruct=STYLES[voice], max_new_tokens=1500)
     else:
         model = load(config["model"])
         def speak(text):

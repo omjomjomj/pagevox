@@ -1,5 +1,6 @@
 """PageVox. Serve the built UI and its private API on loopback only."""
 import argparse
+import json
 from pathlib import Path
 import re
 import threading
@@ -9,6 +10,7 @@ from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 from waitress import serve
 from werkzeug.exceptions import HTTPException
 
+from catalog import search_path
 from books import BookError, MAX_FILE, parse_book
 from render import Studio
 from voices import ROOT, RenderError, engines, find_ffmpeg
@@ -23,6 +25,7 @@ def create_app(data=None):
                       MAX_CONTENT_LENGTH=MAX_FILE + 1024 * 1024, MAX_FORM_PARTS=4)
     app.json.ensure_ascii = False
     available, notes = engines()
+    scan_lock = threading.Lock()
     studio = Studio(data or ROOT / ".pagevox-data", available)
     app.extensions["studio"] = studio
 
@@ -40,7 +43,7 @@ def create_app(data=None):
     def headers(response):
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; "
-            "base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+            "base-uri 'none'; frame-ancestors 'none'; form-action 'self'; media-src 'self' blob:")
         response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -71,10 +74,32 @@ def create_app(data=None):
     def illustration():
         return send_from_directory(WEB, "books.png")
 
+    def capabilities():
+        public = [{k: value for k, value in e.items() if not k.startswith("_")} for e in studio.engines]
+        return dict(app="PageVox", version="1.1.0", engines=public, notes=notes,
+                    ready=bool(public and find_ffmpeg()), active=studio.current())
+
     @app.get("/api/studio")
     def settings():
-        return jsonify(app="PageVox", engines=available, notes=notes, ready=bool(available and find_ffmpeg()),
-                       active=studio.current())
+        return jsonify(capabilities())
+
+    @app.post("/api/models/scan")
+    def scan_models():
+        nonlocal notes
+        request_data = request.get_json()
+        path = request_data.get("path", "") if isinstance(request_data, dict) else None
+        if not isinstance(path, str):
+            raise RenderError("請提供本機資料夾的完整路徑。")
+        try:
+            extra = search_path(path.strip()) if path.strip() else None
+        except (ValueError, OSError, RuntimeError) as exc:
+            raise RenderError("請選擇存在的本機資料夾，不能使用磁碟根目錄、網路路徑或連結。") from exc
+        with scan_lock:
+            report = {}
+            found, notes = engines(extra=extra, report=report)
+            with studio.lock:
+                studio.engines = found
+            return jsonify(**capabilities(), scan=report)
 
     @app.post("/api/import")
     def upload():
@@ -85,6 +110,17 @@ def create_app(data=None):
 
     @app.post("/api/jobs")
     def create_job():
+        if request.mimetype == "multipart/form-data":
+            # Keep the original filename and recording out of both metadata and history.
+            params = request.files.get("payload")
+            audio_file = request.files.get("reference")
+            if not params or not audio_file or set(request.files) != {"payload", "reference"}:
+                raise RenderError("缺少書稿或參考錄音。")
+            try:
+                payload = json.loads(params.read().decode("utf-8"))
+            except (ValueError, RecursionError) as exc:
+                raise RenderError("無法讀取朗讀設定。") from exc
+            return jsonify(studio.start(payload, audio_file)), 202
         return jsonify(studio.start(request.get_json())), 202
 
     @app.get("/api/jobs/<key>")

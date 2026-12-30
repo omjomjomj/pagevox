@@ -8,6 +8,13 @@ data/
 *.mp3
 *.m4b
 *.wav
+*.ogg
+*.opus
+*.m4a
+*.aac
+*.flac
+*.webm
+models/
 *.safetensors
 *.onnx
 *.stage

@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { CircleHelp, X } from 'lucide-react'
-import type { Studio } from './studio'
+import type { Studio, Mode } from './studio'
 
 export function Wave() {
   return <svg viewBox="0 0 44 44" fill="none" className="wave" aria-hidden="true">
@@ -8,8 +8,8 @@ export function Wave() {
   </svg>
 }
 
-export function Header({ history, navigate, help, studio }: {
-  history: boolean; navigate: (value: boolean) => void; help: () => void; studio?: Studio
+export function Header({ history, navigate, help, studio, mode }: {
+  history: boolean; navigate: (value: boolean) => void; help: () => void; studio?: Studio; mode: Mode
 }) {
   return <header><div className="container topbar">
     <div className="brand"><Wave />PageVox</div>
@@ -18,8 +18,8 @@ export function Header({ history, navigate, help, studio }: {
       <button aria-current={history ? 'page' : undefined} onClick={() => navigate(true)}>生成紀錄</button>
     </nav>
     <div className="utilities">
-      <div className={studio?.ready ? 'online' : 'offline'} role="status">
-        <i />{!studio ? '連線中' : studio.ready ? '本機引擎就緒' : '引擎尚未就緒'}
+      <div className={studio?.ready && studio.engines.some(e => e.mode === mode) ? (mode === 'edge' ? 'cloud' : 'online') : 'offline'} role="status">
+        <i />{!studio ? '連線中' : !studio.ready ? '引擎尚未就緒' : mode === 'edge' ? '線上朗讀' : studio.engines.some(e => e.mode === mode) ? '本機引擎就緒' : '待設定模型'}
       </div>
       <button className="icon-button" aria-label="使用說明" onClick={help}><CircleHelp /></button>
     </div>
@@ -54,10 +54,16 @@ export function Help({ close, notes }: { close: () => void; notes: string[] }) {
       <p>拖入一本未加密的 EPUB、文字型 PDF 或 TXT，檔案上限 50 MB、200 萬字。PDF 每頁列為一章，掃描檔請先做 OCR。點章名即可校訂要朗讀的文字。</p>
       <h3>挑選聲音</h3>
       <p>試聽會朗讀第一個勾選章節的開頭。Windows SAPI 使用已安裝的系統語音。若已設定 Qwen3-TTS，首次載入模型可能需要幾分鐘。</p>
+      <h3>掃描本機模型</h3>
+      <p>在「朗讀設定」按「掃描模型」可重讀系統語音與 Qwen3-TTS 權重。可貼上額外的本機資料夾完整路徑。Base 用於聲音複製，其他模型提供預設音色。</p>
+      <h3>我的聲音</h3>
+      <p>選擇 Qwen3-TTS Base，加入 3 至 30 秒的單人錄音。選填與內容一致的逐字稿有助於保留語氣。錄音只供本機模型使用，不加入聲音庫。切換來源或重新整理會清除選取。</p>
+      <h3>Edge TTS</h3>
+      <p>無需本機模型。確認同意後，試聽或生成時會將要朗讀的文字送往 Microsoft 線上語音服務。私人書稿請選本機模式。</p>
       <h3>下載有聲書</h3>
       <p>MP3 適合一般播放器，M4B 保留章節標記，WAV 則保留未壓縮的聲音。生成時請保持本機程式開啟。重新整理會清除尚未生成的書稿與校訂。</p>
       <h3>本機資料</h3>
-      <p>書稿只交給本機程式處理。成品存放在 .pagevox-data，可從「生成紀錄」播放、下載或刪除。試聽檔不列入紀錄，超過 24 小時後在下次清理時移除。</p>
+      <p>本機模式與聲音複製在這台電腦處理書稿，解碼時可能使用暫存檔。成品存放在 .pagevox-data，可從「生成紀錄」播放、下載或刪除。試聽檔不列入紀錄，超過 24 小時後在下次清理時移除。</p>
       {notes.map(note => <p role="alert" key={note}>{note}</p>)}
     </div>
   </Dialog>

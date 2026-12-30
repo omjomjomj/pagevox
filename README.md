@@ -1,8 +1,8 @@
 # PageVox 有聲書工作臺
 
-把 EPUB、文字型 PDF 或 TXT 轉成有聲書。用瀏覽器校訂章節、試聽聲音，再用電腦上的語音引擎輸出 MP3、M4B 或 WAV。內附三章繁中短篇《海風來信》，啟動後就能試做。
+把 EPUB、文字型 PDF 或 TXT 轉成有聲書。用瀏覽器校訂章節、試聽聲音，選用本機語音、自己的聲音或 Edge TTS，輸出 MP3、M4B 或 WAV。內附三章繁中短篇《海風來信》，啟動後就能試做。
 
-[下載已建置介面的版本](https://github.com/omjomjomj/pagevox/releases/latest) · [設定 Qwen3-TTS](#qwen3-tts) · [從原始碼執行](#development)
+[下載已建置介面的版本](https://github.com/omjomjomj/pagevox/releases/latest) · [選擇朗讀來源](#voices) · [掃描模型](#scan) · [複製自己的聲音](#clone) · [設定 Qwen3-TTS](#qwen3-tts) · [從原始碼執行](#development)
 
 ![工作臺的電子書匯入、章節清單與朗讀設定](docs/studio.png)
 
@@ -10,14 +10,46 @@
 
 ## Windows 快速開始
 
-需要 **Python 3.11 或更新版**，以及可用的 SAPI 桌面語音或已配置的本機 Qwen3-TTS。Windows 版優先選用涵涵。使用其他語言書稿時，請切換至對應的語音。
+需要 **Python 3.11 或更新版** 和首次安裝套件的網路連線。沒有本機模型時，選 **Edge TTS** 即可試做。
 
-1. 下載 Releases 裡的 **PageVox-1.0.0.zip**，解壓縮到有寫入權限的資料夾。
+1. 下載 [PageVox-1.1.0.zip](https://github.com/omjomjomj/pagevox/releases/download/v1.1.0/PageVox-1.1.0.zip)，解壓縮到有寫入權限的資料夾。
 2. 雙擊 **Start.cmd**。第一次執行會建立專案專用的 Python 環境並連網安裝相依套件。如果系統找不到 FFmpeg，啟動器會安裝 imageio-ffmpeg。已建置的下載包無須 Node.js。
 3. 瀏覽器會開啟 [本機工作臺](http://127.0.0.1:8791/)。保持啟動視窗開啟。先用內建範例或拖入一本電子書，勾選章節。點章名可以分別修改章節標記與朗讀文字。
-4. 選模型、聲音、語速及格式。**試聽聲音**會取第一個勾選章節開頭最多 48 字。按 **生成有聲書** 後可查看進度及取消。完成後即可播放或下載，也能在 **生成紀錄** 找到成品。
+4. 選擇朗讀來源、語速及格式。**試聽聲音**會取第一個勾選章節開頭最多 48 字。按 **生成有聲書** 後可查看進度及取消。完成後即可播放或下載，也能在 **生成紀錄** 找到成品。
 
-本機安裝好相依套件與權重後，朗讀不需要雲端語音服務或 API 金鑰。第一次啟動若遇到連接埠衝突，可改用 `python start.py --port 8792`。從 GitHub 的 **Code → Download ZIP** 取得的是原始碼，還需要 Node.js。
+第一次啟動若遇到連接埠衝突，可改用 `python start.py --port 8792`。從 GitHub 的 **Code → Download ZIP** 取得的是原始碼，還需要 Node.js。
+
+升級時先完成舊工作並關閉舊版，將新版解壓縮至新資料夾。若想保留設定與成品，可複製舊版的 `.pagevox.json` 與 `.pagevox-data` 到新版目錄。請勿把這兩項加入公開倉庫。
+
+<a id="voices"></a>
+## 選擇朗讀來源
+
+| 朗讀設定 | 適合情境 | 朗讀時的資料處理 |
+| --- | --- | --- |
+| 本機 | 使用 Windows SAPI 桌面語音或本機 Qwen3-TTS 預設音色 | 安裝好相依套件與權重後，可離線合成。 |
+| Edge TTS | 沒有本機模型，或需要台灣華語、粵語、普通話、英語、日語、韓語等現成聲音 | 需要連網。勾選同意後才會將試聽或選取章節的朗讀文字傳給 Microsoft。 |
+| 我的聲音 | 已有 Qwen3-TTS Base，想用自己的錄音朗讀整本書 | 在本機處理參考錄音與書稿，所有章節重複使用同一份音色特徵。 |
+
+**線上朗讀** 使用社群維護的 [edge-tts](https://github.com/rany2/edge-tts)，提供 13 個聲音選項，無須 API 金鑰。服務可能遇到限流或連線中斷。換書或切換朗讀來源後須重新同意。合成失敗時不會自動改用線上服務，機密書稿請使用本機模式。
+
+<a id="scan"></a>
+## 掃描模型
+
+啟動時會尋找 Windows 桌面語音與 Qwen3-TTS 的 Base、VoiceDesign 和 CustomVoice。按 **掃描模型** 可以查看結果、指定其他模型資料夾的完整路徑，或按 **重新掃描**。選 **使用模型** 朗讀預設音色，選 Base 旁的 **複製聲音** 進入錄音模式。
+
+- 預設檢查設定中的模型和上層資料夾、專案與使用者目錄下的 `models`、Hugging Face 和 ModelScope 常用快取。介面指定的額外位置只影響本次掃描結果，重新啟動後會重設。固定位置可用環境變數 `PAGEVOX_MODEL_DIRS`，Windows 用分號分隔。
+- 每次最多檢查 1,600 個資料夾，往下最多五層。避免選擇整個磁碟、網路位置或目錄連結。若找不到，直接填入包含 `config.json` 的模型目錄。
+- 掃描只檢查模型種類及必要檔案，不安裝推論環境、不下載權重。出現「待設定 Python」時請參考下方設定。實際能否載入與顯示記憶體需求，以試聽結果為準。
+
+<a id="clone"></a>
+## 複製自己的聲音
+
+1. 安裝 [Qwen3-TTS Base](https://github.com/QwenLM/Qwen3-TTS#voice-clone) 和推論環境，掃描後開啟 **我的聲音 → 上傳我的錄音**。使用 Base 即可，無須 VoiceDesign。
+2. 選擇或拖入一段清楚、無背景音樂的單人錄音。建議 5 至 15 秒，限 3 至 30 秒、20 MB 以內，支援 WAV、MP3、M4A、AAC、FLAC、OGG、Opus、WebM。
+3. 可填寫錄音實際說出的文字。留空時模型僅提取音色特徵，相似程度可能降低。只使用自己的聲音或已取得本人授權的錄音，確認後按 **使用這段錄音**。
+4. 匯入電子書，全選章節，先 **試聽聲音**，再按 **生成有聲書**。需要章節導覽時選 M4B。長篇建議先試做一章，確認音色、讀音與時間。
+
+參考錄音與逐字稿只在本機處理，不送往 Edge，也不加入生成紀錄。解碼時可能使用本機暫存檔。切換來源、重新整理或按移除可清除頁面中的錄音。生成的試聽與有聲書仍含合成聲音，請妥善保管。
 
 ## 匯入與輸出
 
@@ -37,7 +69,17 @@
 
 Qwen 在獨立的 Python 環境執行。需要本機模型資料夾及相容的 PyTorch、torchaudio、soundfile 和 qwen-tts。請先依 [Qwen3-TTS 官方說明](https://github.com/QwenLM/Qwen3-TTS) 安裝推論環境並下載完整權重，包含 speech_tokenizer。PageVox 不會自動下載模型。
 
-將 `pagevox.example.json` 複製成專案根目錄的 `.pagevox.json`，填入自己電腦上的絕對路徑，重新啟動程式。設定檔只應指定自己信任的本機 Python 和模型。Windows 的 JSON 路徑可使用正斜線。
+在專案根目錄建立 `.pagevox.json`，填入信任的本機 Python 與模型絕對路徑，按 **掃描模型**。使用 Windows 時可用正斜線。以下為單獨使用 Base 的設定範例。
+
+```json
+{
+  "python": "D:/TTS/venv/Scripts/python.exe",
+  "model": "D:/TTS/Qwen3-TTS-12Hz-1.7B-Base",
+  "device": "cuda:0"
+}
+```
+
+也可以複製 `pagevox.example.json` 為 `.pagevox.json`，同時指定 VoiceDesign 與 Base，兩種朗讀方式都能使用。
 
 ```json
 {
@@ -48,6 +90,7 @@ Qwen 在獨立的 Python 環境執行。需要本機模型資料夾及相容的 
 }
 ```
 
+- **Base** 支援 1.7B 和 0.6B 的聲音複製。本次實測使用 1.7B。
 - **VoiceDesign + Base** 提供溫暖女聲與沉穩男聲。先合成固定的華語參考句，後續章節共用這個音色。首次使用某個聲音會花較久時間。使用華語預設時，僅送往模型的文字副本會經過 OpenCC 繁轉簡，避免模型將繁體中文誤讀為粵語。書稿、檔名與章節標記維持原文。
 - **CustomVoice** 可改將 `model` 指向本機的 Qwen3-TTS-12Hz-1.7B-CustomVoice 或 0.6B-CustomVoice，移除 `base`。此模式需另備權重，未在此次硬體測試中實跑。
 - **運算裝置** 可在具備相容環境時使用 `cuda:0`，或指定 `cpu`。神經模型逐段生成會比 SAPI 慢，建議先選一章試聽。長書可分批勾選。每個工作限用一個模型，完成後釋放程序。不同硬體和模型的讀音與速度會有差異。
@@ -64,7 +107,7 @@ Qwen 在獨立的 Python 環境執行。需要本機模型資料夾及相容的 
 <a id="development"></a>
 ## 從原始碼執行
 
-需要 Python 3.11+、Node.js 22.12+ 與 npm。Windows 可使用 SAPI。其他系統需要先配置 Qwen，尚未做跨平台驗證。
+需要 Python 3.11+、Node.js 22.12+ 與 npm。目前已驗證 Windows。其他系統可嘗試 Edge TTS 或配置 Qwen，尚未做跨平台驗證。
 
 ```shell
 git clone https://github.com/omjomjomj/pagevox.git
@@ -72,7 +115,7 @@ cd pagevox
 python start.py
 ```
 
-第一次執行時，啟動器會在 web 目錄執行 npm ci 與 npm run build。前端變更後請重新建置。以下為 Windows PowerShell 的檢查方式。
+第一次執行時，啟動器會在 web 目錄執行 npm ci 與 npm run build。從舊版更新原始碼後，請用下方 npm 指令重新建置前端，再重啟工作臺。以下為 Windows PowerShell 的檢查方式。
 
 ```powershell
 python start.py --check
@@ -81,6 +124,6 @@ npm --prefix web run build
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-測試使用動態產生的小型電子書。格式測試使用固定 PCM，Windows 上另有實際桌面語音合成檢查。FFprobe 可用時另核對 M4B 標記。Qwen 整合需要另外備妥模型實測。
+測試使用動態產生的小型電子書。格式測試使用固定 PCM，Windows 上另有實際桌面語音合成檢查。FFprobe 可用時另核對 M4B 標記。測試以替身驗證 Edge 文字傳輸與錄音隔離。實際合成須另外連線至 Edge 或備妥 Qwen 模型。
 
 技術參考見 [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS)、[Microsoft SAPI Speak](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/ms723609%28v%3Dvs.85%29) 與 [FFmpeg 檔案格式與章節中繼資料](https://ffmpeg.org/ffmpeg-formats.html#Metadata-1)。

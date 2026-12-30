@@ -1,4 +1,5 @@
-"""Local engines only. Model paths and interpreter come from the operator, never HTTP."""
+"""Engine registry and local speech adapters. Never execute a scanned interpreter."""
+import base64
 from contextlib import contextmanager, suppress
 import json
 import os
@@ -10,7 +11,7 @@ import wave
 
 
 ROOT = Path(__file__).resolve().parent
-CONFIG = ROOT / ".pagevox.json"
+
 
 
 class RenderError(Exception):
@@ -32,7 +33,7 @@ def find_ffmpeg():
     return binary
 
 
-def engines():
+def engines(extra=None, report=None):
     available, messages = [], []
     if os.name == "nt":
         try:
@@ -48,36 +49,20 @@ def engines():
                       for i, n in enumerate(names)]
             if voices:
                 voices.sort(key=lambda item: "涵涵" not in item["name"])
-                available.append({"id": "sapi", "name": "Windows SAPI", "voices": voices})
+                available.append({"id": "sapi", "name": "Windows SAPI", "voices": voices, "mode": "local"})
         except Exception:
             messages.append("無法載入 Windows SAPI，請確認已安裝桌面語音與 pywin32。")
 
-    if CONFIG.is_file():
-        try:
-            config = json.loads(CONFIG.read_text(encoding="utf-8-sig"))
-            if not Path(config["python"]).is_file():
-                raise ValueError
-            def model_type(key):
-                path = Path(config[key])
-                if not path.is_absolute() or not list(path.glob("*.safetensors")):
-                    raise ValueError
-                return json.loads((path / "config.json").read_text(encoding="utf-8"))["tts_model_type"]
-            kind = model_type("model")
-            if kind == "voice_design" and model_type("base") == "base":
-                voices = [{"id": "warm", "name": "溫暖女聲 · 華語"},
-                          {"id": "calm", "name": "沉穩男聲 · 華語"}]
-                label = "Qwen3-TTS · VoiceDesign + Base"
-            elif kind == "custom_voice":
-                voices = [{"id": name, "name": name} for name in
-                          ("Vivian", "Serena", "Dylan", "Eric", "Ryan", "Aiden", "Ono_Anna", "Sohee", "Uncle_Fu")]
-                label = "Qwen3-TTS · CustomVoice"
-            else:
-                raise ValueError
-            available.append({"id": "qwen", "name": label, "voices": voices})
-        except (OSError, KeyError, TypeError, ValueError):
-            messages.append("找不到完整的 Qwen3-TTS 模型或 Python，請檢查 .pagevox.json。")
-    if not available:
-        messages.append("尚無可用語音，請安裝 SAPI 桌面語音或設定本機 Qwen3-TTS。")
+    from audio_sources import EDGE
+    from catalog import qwen_catalog
+
+    qwen, notes, details = qwen_catalog(extra)
+    if report is not None:
+        report.update(details)
+    available.extend(qwen)
+    messages.extend(notes)
+    available.append({"id": "edge", "name": "Edge TTS", "mode": "edge",
+                      "voices": [{"id": key, "name": name} for key, name in EDGE.items()]})
     if not find_ffmpeg():
         messages.append("找不到 FFmpeg，請安裝 FFmpeg 或 imageio-ffmpeg 後再啟動。")
     return available, messages
@@ -138,15 +123,14 @@ def stop_child(proc):
 
 
 @contextmanager
-def qwen_voice(voice, folder, cancel):
-    config = json.loads(CONFIG.read_text(encoding="utf-8-sig"))
+def qwen_voice(voice, folder, cancel, *, config, reference=None, transcript=""):
     # Traditional characters can trigger Cantonese even with language="Chinese".
     # Adapt only the Mandarin model input, never the manuscript or chapter titles.
     from opencc import OpenCC
-    convert = OpenCC("t2s").convert if voice in {"warm", "calm", "Vivian", "Serena", "Uncle_Fu"} else str
+    convert = OpenCC("t2s").convert if voice in {"reference", "warm", "calm", "Vivian", "Serena", "Uncle_Fu"} else str
     with (folder / "worker.log").open("wb") as logs:
         proc = subprocess.Popen(
-            [config["python"], "-I", str(ROOT / "qwen_worker.py"), str(CONFIG), voice],
+            [config["python"], "-I", str(ROOT / "qwen_worker.py"), voice],
             stdin=subprocess.PIPE, stdout=logs, stderr=logs, cwd=folder,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         path = folder / "part.wav"
@@ -168,9 +152,16 @@ def qwen_voice(voice, folder, cancel):
             return read_pcm(path, 24000)
 
         try:
+            # Private data travels only through the worker pipe. No CLI arguments, metadata or cache.
+            header = {"runtime": config}
+            if voice == "reference":
+                header["reference"] = base64.b64encode(reference).decode("ascii")
+                header["transcript"] = convert(transcript)
+            proc.stdin.write(json.dumps(header).encode("ascii") + b"\n")
+            proc.stdin.flush()
             yield 24000, speak
         finally:
             stop_child(proc)
 
 
-SPEAKERS = {"sapi": sapi_voice, "qwen": qwen_voice}
+SPEAKERS = {"sapi": sapi_voice}

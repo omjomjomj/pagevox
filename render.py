@@ -1,4 +1,5 @@
 """Stream speech to FFmpeg and publish a book only when encoding succeeds."""
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -10,7 +11,8 @@ import time
 import uuid
 
 from books import MAX_CHAPTERS, MAX_CHARS, clean, chunks, title_of
-from voices import Cancelled, RenderError, SPEAKERS, find_ffmpeg, stop_child
+from voices import Cancelled, RenderError, SPEAKERS, find_ffmpeg, qwen_voice, stop_child
+from audio_sources import decode_reference, edge_voice
 
 FORMATS = {
     "mp3": ["-c:a", "libmp3lame", "-b:a", "96k"],
@@ -24,13 +26,17 @@ def validate(payload, engines):
         raise RenderError("請檢查朗讀設定。")
     engine = next((e for e in engines if e["id"] == payload.get("engine")), None)
     if not engine:
-        raise RenderError("找不到指定的本機模型。")
+        raise RenderError("找不到指定的朗讀引擎，請重新掃描。")
     voice = next((v for v in engine["voices"] if v["id"] == payload.get("voice")), None)
     speed = payload.get("speed")
     fmt = payload.get("format")
     if (not voice or type(speed) not in (float, int) or not 0.6 <= speed <= 1.5
             or not isinstance(fmt, str) or fmt not in FORMATS):
         raise RenderError("請確認聲音、語速與輸出格式。")
+    if engine.get("mode") == "edge" and payload.get("allowOnline") is not True:
+        raise RenderError("請先確認允許將選取的文字傳送至 Microsoft Edge 語音服務。")
+    if engine.get("mode") == "clone" and payload.get("ownVoice") is not True:
+        raise RenderError("請先確認錄音是自己的聲音或已取得使用授權。")
     preview = payload.get("preview") is True
     parts = payload.get("chapters")
     if not isinstance(parts, list) or not 1 <= len(parts) <= MAX_CHAPTERS:
@@ -62,7 +68,8 @@ def validate(payload, engines):
                 engine=engine["id"], model=engine["name"], voice=voice["id"], speaker=voice["name"],
                 speed=speed, format="mp3" if preview else fmt, preview=preview,
                 created=int(time.time()), total=len(chapters), chars=count,
-                status="running", progress=0, message="正在載入本機模型")
+                status="running", progress=0, mode=engine.get("mode", "local"),
+                message="正在連線到 Edge TTS" if engine.get("mode") == "edge" else "正在載入本機模型")
     return meta, chapters
 
 
@@ -91,15 +98,29 @@ def remux(ffmpeg, source, output, marks, title, cancel):
         stop_child(proc)
 
 
-def encode(job, chapters, folder, output, cancel, update):
+def speech_segments(text, driver):
+    if driver != "edge":
+        yield from chunks(text, 110 if driver == "qwen" else 700)
+        return
+    # Bundle short lines to avoid a separate network round trip per paragraph.
+    block = ""
+    for piece in chunks(text, 780):
+        if block and len(block) + len(piece) + 1 > 780:
+            yield block
+            block = ""
+        block += ("\n" if block else "") + piece
+    if block:
+        yield block
+
+
+def encode(job, chapters, folder, output, cancel, update, driver, speaker):
     ffmpeg = find_ffmpeg()
     if not ffmpeg:
         raise RenderError("找不到 FFmpeg，請完成安裝再試。")
     fmt, speed = job["format"], job["speed"]
     encoded = folder / "speech.m4b" if fmt == "m4b" else output
     marks, frames, done = [], 0, 0
-    limit = 110 if job["engine"] == "qwen" else 700
-    with SPEAKERS[job["engine"]](job["voice"], folder, cancel) as (rate, speak):
+    with speaker(job["voice"], folder, cancel) as (rate, speak):
         cmd = [ffmpeg, "-v", "error", "-nostdin", "-f", "s16le", "-ac", "1",
                "-ar", str(rate), "-i", "pipe:0", "-af", f"atempo={speed}",
                "-metadata", "title=" + job["title"], *FORMATS[fmt], str(encoded)]
@@ -107,12 +128,12 @@ def encode(job, chapters, folder, output, cancel, update):
         try:
             for index, (label, text) in enumerate(chapters, 1):
                 start = round(frames * 1000 / (rate * speed))
-                for piece in chunks(text, limit):
+                for piece in speech_segments(text, driver):
                     if cancel.is_set():
                         raise Cancelled
                     update(progress=min(96, int(done * 96 / job["chars"])),
                            message=f"正在朗讀第 {index} / {len(chapters)} 章")
-                    done += len(piece) + 1
+                    done += len(piece)
                     if not re.search(r"\w", piece):
                         continue
                     pcm = speak(piece)
@@ -161,17 +182,38 @@ class Studio:
         self.recent = {}
         self.history()  # Expire old previews even if the history tab is never opened.
 
-    def start(self, payload):
-        job, chapters = validate(payload, self.engines)
+    def start(self, payload, upload=None):
+        registry = self.engines
+        job, chapters = validate(payload, registry)
+        engine = next(e for e in registry if e["id"] == job["engine"])
+        mode = job["mode"]
+        transcript = payload.get("transcript", "")
+        if mode != "clone" and (upload is not None or transcript or payload.get("ownVoice")):
+            raise RenderError("個人錄音只能用於本機聲音複製。")
+        if mode == "clone":
+            if upload is None:
+                raise RenderError("請先選擇一段自己的錄音。")
+            if not isinstance(transcript, str) or len(transcript) > 800:
+                raise RenderError("錄音逐字稿最多 800 字。")
+            reference = decode_reference(upload)
+            driver = "qwen"
+            speaker = partial(qwen_voice, config=engine["_runtime"],
+                              reference=reference, transcript=clean(transcript))
+        elif mode == "edge":
+            driver, speaker = "edge", edge_voice
+        elif "_runtime" in engine:
+            driver, speaker = "qwen", partial(qwen_voice, config=engine["_runtime"])
+        else:
+            driver, speaker = job["engine"], SPEAKERS[job["engine"]]
         with self.lock:
             if self.active:
                 raise RenderError("已有工作進行中，請稍候或先取消。")
             self.active, self.cancel = job, threading.Event()
-            threading.Thread(target=self._run, args=(job, chapters, self.cancel),
+            threading.Thread(target=self._run, args=(job, chapters, self.cancel, driver, speaker),
                              daemon=True, name="pagevox-render").start()
             return dict(job)
 
-    def _run(self, job, chapters, cancel):
+    def _run(self, job, chapters, cancel, driver, speaker):
         def update(**values):
             with self.lock:
                 job.update(values)
@@ -181,7 +223,7 @@ class Studio:
                 ready = folder / "ready"
                 ready.mkdir()
                 output = ready / ("audio." + job["format"])
-                encode(job, chapters, folder, output, cancel, update)
+                encode(job, chapters, folder, output, cancel, update, driver, speaker)
                 finished = dict(job, status="done", progress=100, size=output.stat().st_size,
                                 message="試聽已就緒" if job["preview"] else "有聲書已完成")
                 (ready / "info.json").write_text(json.dumps(finished, ensure_ascii=False), encoding="utf-8")
