@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { X } from 'lucide-react'
+import { dialogueExample, useCasting } from './Casting'
 import { Chapters, ImportZone } from './BookPanel'
 import { Controls, History } from './Controls'
 import { Header, Help } from './common'
-import { api, describe, recordingForm, sample, type Profile, type Book, type Engine, type Job, type Settings, type Studio, type Recording, type Mode, type ScanResult } from './studio'
+import { api, describe, engineMode, recordingForm, sample, type Profile, type Book, type Engine, type Job, type Settings, type Studio, type Recording, type Mode, type ScanResult } from './studio'
 import './style.css'
 
 function App() {
@@ -32,7 +33,7 @@ function App() {
       const engine = data.engines.find(e => e.id === data.active?.engine)
         || data.engines.find(e => e.mode === 'local') || data.engines.find(e => e.mode === 'edge') || data.engines[0]
       if (engine) {
-        setMode(engine.mode)
+        setMode(data.active?.mode === 'cast' ? 'cast' : engine.mode)
         setOptions(v => ({ ...v, engine: engine.id, voice: engine.voices[0].id }))
       }
       setStudio(data)
@@ -42,7 +43,7 @@ function App() {
   }, [])
 
   useEffect(() => {
-    if (mode !== 'clone') return
+    if (engineMode(mode) !== 'clone') return
     let stale = false
     api<Profile[]>('voices').then(items => {
       if (!stale) setProfiles(items)
@@ -113,7 +114,8 @@ function App() {
 
   function chooseMode(next: Mode, engine?: Engine) {
     if (locked || (next === mode && !engine)) return
-    const chosen = engine || studio?.engines.find(e => e.mode === next)
+    const chosen = engine || studio?.engines.find(e => e.mode === engineMode(next) && e.id === options.engine)
+      || studio?.engines.find(e => e.mode === engineMode(next))
     setOptions(prev => ({ ...prev, engine: chosen?.id || '', voice: chosen?.voices[0].id || '' }))
     if (next !== mode) {
       setAllowed(false)
@@ -127,7 +129,7 @@ function App() {
   function scanComplete(data: ScanResult) {
     setStudio(data)
     if (!data.engines.some(e => e.id === options.engine)) {
-      const first = data.engines.find(e => e.mode === mode)
+      const first = data.engines.find(e => e.mode === engineMode(mode))
       setOptions(prev => ({ ...prev, engine: first?.id || '', voice: first?.voices[0].id || '' }))
       reset()
     }
@@ -135,10 +137,20 @@ function App() {
   }
 
   const profile = profiles.find(p => p.id === profileId)
-  const engine = studio?.engines.find(e => e.mode === mode && e.id === options.engine)
+  const engine = studio?.engines.find(e => e.mode === engineMode(mode) && e.id === options.engine)
+  const casting = useCasting(book, selected, mode === 'cast', engine, profiles, reset)
   const compatible = profile && engine?.family === profile.family
   const canStart = Boolean(studio?.ready && selected.size && !locked && engine
-    && (mode !== 'clone' || clip || compatible) && (mode !== 'edge' || allowed))
+    && (mode !== 'clone' || clip || compatible) && (mode !== 'edge' || allowed)
+    && (mode !== 'cast' || casting.ready))
+
+  function loadBook(next: Book) {
+    casting.clear()
+    setBook(next)
+    setAllowed(false)
+    select(new Set(next.chapters.keys()))
+    reset()
+  }
 
   async function importFile(file?: File) {
     if (locked || !file) return
@@ -148,23 +160,23 @@ function App() {
     data.set('book', file)
     try {
       const next = await api<Book>('import', 'POST', data)
-      setBook(next)
-      setAllowed(false)
-      select(new Set(next.chapters.keys()))
-      reset()
+      loadBook(next)
       if (next.skipped) notify('已略過 ' + next.skipped + ' 頁沒有文字的 PDF 頁面。')
     } catch (e) { notify(describe(e)) }
     finally { setPending(null) }
   }
 
-  async function start(preview: boolean) {
-    if (!canStart) return
+  async function start(preview: boolean, role?: string) {
+    if (!canStart && !(role && preview && mode === 'cast' && !locked && studio?.ready && casting.voiceFor(role))) return
     setPending('start')
     reset()
     try {
       const chapters = book.chapters.filter((_, i) => selected.has(i))
       const payload = { ...options, preview, title: book.title, chapters: preview ? chapters.slice(0, 1) : chapters }
-      if (mode === 'clone') {
+      if (mode === 'cast') {
+        const body = { ...payload, ...casting.request(preview, role), ownVoice: true }
+        setJob(await api<Job>('jobs', 'POST', body))
+      } else if (mode === 'clone') {
         const body = clip ? recordingForm(clip, payload) : { ...payload, ownVoice: true, profileId }
         setJob(await api<Job>('jobs', 'POST', body))
       } else {
@@ -192,13 +204,14 @@ function App() {
         <div className="workspace">
           <div className="manuscript">
             <ImportZone locked={locked} loading={pending === 'import'} onFile={importFile} />
-            <Chapters book={book} selected={selected} example={book === sample} locked={locked}
+            <Chapters book={book} selected={selected} example={book === sample || book === dialogueExample} locked={locked}
               setSelection={next => { select(next); reset() }} save={(i, c) => {
                 setBook({ ...book, chapters: book.chapters.map((v, index) => index === i ? c : v) })
                 reset()
               }} />
           </div>
-          <Controls engines={studio?.engines || []} options={options} locked={locked}
+          <Controls casting={casting} example={book === sample ? () => loadBook(dialogueExample) : undefined}
+            engines={studio?.engines || []} options={options} locked={locked}
             mode={mode} switchMode={chooseMode} scanned={scanComplete}
             profiles={profiles} profile={profile} selectProfile={selectProfile}
             saveVoice={saveVoice} libraryMessage={libraryMessage}

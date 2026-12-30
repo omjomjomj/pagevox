@@ -123,7 +123,7 @@ def stop_child(proc):
 
 
 @contextmanager
-def qwen_voice(voice, folder, cancel, *, config, reference=None, transcript="", profile=None, extract=False):
+def qwen_voice(voice, folder, cancel, *, config, reference=None, transcript="", profile=None, profiles=None, extract=False):
     # Traditional characters can trigger Cantonese even with language="Chinese".
     # Adapt only the Mandarin model input, never the manuscript or chapter titles.
     from opencc import OpenCC
@@ -133,9 +133,10 @@ def qwen_voice(voice, folder, cancel, *, config, reference=None, transcript="", 
             [config["python"], "-I", str(ROOT / "qwen_worker.py"), voice],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE if extract else logs, stderr=logs, cwd=folder,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        def speak(text):
+        def speak(text, slot=None):
+            packet = convert(text) if slot is None else {"text": convert(text), "slot": slot}
             try:
-                proc.stdin.write(json.dumps(convert(text)).encode("ascii") + b"\n")
+                proc.stdin.write(json.dumps(packet).encode("ascii") + b"\n")
                 proc.stdin.flush()
             except (BrokenPipeError, OSError) as exc:
                 raise RenderError("無法連線到 Qwen3-TTS，請檢查模型環境。") from exc
@@ -156,7 +157,9 @@ def qwen_voice(voice, folder, cancel, *, config, reference=None, transcript="", 
         try:
             # Private inputs travel through the worker pipe, never CLI arguments or job metadata.
             header = {"runtime": config, "extract": extract}
-            if profile is not None:
+            if profiles is not None:
+                header["profiles"] = profiles
+            elif profile is not None:
                 header["profile"] = profile
             elif voice == "reference":
                 header["reference"] = base64.b64encode(reference).decode("ascii")

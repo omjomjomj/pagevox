@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDownToLine, Play, Trash2, X } from 'lucide-react'
 import { api, audioUrl, describe, type Job } from './studio'
+import { CastPanel, type Casting } from './Casting'
 import { Dialog, Wave } from './common'
 
 import { Scanner, VoiceSource, type VoiceProps } from './VoiceSource'
@@ -21,8 +22,9 @@ function Player({ job }: { job: Job }) {
   </div>
 }
 
-export function Controls({ canStart, start, cancel, job, dismiss, ...voices }: VoiceProps & {
-  canStart: boolean; start: (preview: boolean) => void; cancel: () => void
+export function Controls({ canStart, start, cancel, job, dismiss, casting, example, ...voices }: VoiceProps & {
+  canStart: boolean; start: (preview: boolean, role?: string) => void; cancel: () => void
+  casting: Casting; example?: () => void
   job: Job | null; dismiss: () => void
 }) {
   const { options, locked, update } = voices
@@ -36,6 +38,8 @@ export function Controls({ canStart, start, cancel, job, dismiss, ...voices }: V
     </h2><Scanner {...voices} /></div>
     <fieldset disabled={locked}>
       <VoiceSource {...voices} />
+      {voices.mode === 'cast' && <CastPanel cast={casting} library={() => voices.switchMode('clone')}
+        audition={role => start(true, role)} example={example} />}
       <label className="field speed">
         <span className="row">語速<output>{speed.toFixed(1)} ×</output></span>
         <input type="range" aria-label="語速" min="0.6" max="1.5" step="0.1" value={speed}
@@ -67,7 +71,7 @@ export function Controls({ canStart, start, cancel, job, dismiss, ...voices }: V
           <Player job={job} key={job.id} />
         </div>}
         {(!job || job.status !== 'done') && <button className="button secondary" disabled={!canStart}
-          onClick={() => start(true)}><Play />試聽聲音</button>}
+          onClick={() => start(true)}><Play />{voices.mode === 'cast' ? '試聽配音' : '試聽聲音'}</button>}
         {(!job || job.preview || job.status !== 'done') &&
           <button className="button primary" disabled={!canStart} onClick={() => start(false)}>
             <Wave />生成有聲書

@@ -48,17 +48,20 @@ def main():
     if voice == "reference":
         # Reuse one conditioning prompt for all chapters, with or without a transcript.
         model = load(config["model"])
-        if "profile" in header:
+        def restore(saved):
             from qwen_tts import VoiceClonePromptItem
-
-            saved = header.pop("profile")
             codes = saved["codes"]
             if len(saved["embedding"]) != model.model.config.talker_config.hidden_size:
                 raise ValueError("Incompatible speaker embedding")
-            prompt = [VoiceClonePromptItem(
+            return [VoiceClonePromptItem(
                 ref_spk_embedding=torch.tensor(saved["embedding"], dtype=torch.float32, device=device),
                 ref_code=None if codes is None else torch.tensor(codes, dtype=torch.long, device=device),
                 ref_text=saved["text"], x_vector_only_mode=codes is None, icl_mode=codes is not None)]
+
+        if "profiles" in header:
+            prompts = [restore(item) for item in header.pop("profiles")]
+        elif "profile" in header:
+            prompts = [restore(header.pop("profile"))]
         else:
             audio = np.frombuffer(base64.b64decode(header.pop("reference")), dtype="<i2")
             transcript = header.pop("transcript")
@@ -66,6 +69,7 @@ def main():
                 ref_audio=(audio.astype(np.float32) / 32768, 24000),
                 ref_text=transcript or None, x_vector_only_mode=not bool(transcript))
             del audio, transcript
+            prompts = [prompt]
             if header.get("extract"):
                 item = prompt[0]
                 data = dict(version=1, embedding=item.ref_spk_embedding.detach().float().cpu().tolist(),
@@ -75,10 +79,10 @@ def main():
                 output.flush()
                 return
 
-        def speak(text):
+        def speak(text, slot=0):
             language = "Chinese" if any("\u4e00" <= ch <= "\u9fff" for ch in text) else "Auto"
             return model.generate_voice_clone(text=text, language=language,
-                                              voice_clone_prompt=prompt, max_new_tokens=1500)
+                                              voice_clone_prompt=prompts[slot], max_new_tokens=1500)
     elif "base" in config and voice in STYLES:
         # Use only our synthesized reference. Reuse its conditioning for every chunk.
         import gc
@@ -118,8 +122,8 @@ def main():
                                                speaker=voice, max_new_tokens=1500)
 
     for line in sys.stdin.buffer:
-        text = json.loads(line)
-        samples, rate = speak(text)
+        packet = json.loads(line)
+        samples, rate = speak(packet["text"], packet["slot"]) if isinstance(packet, dict) else speak(packet)
         audio = samples[0]
         if not np.isfinite(audio).all() or np.max(np.abs(audio)) < 0.0001:
             raise RuntimeError("No speech was produced")

@@ -1,7 +1,8 @@
 export interface Chapter { title: string; text: string }
 export interface Book { title: string; chapters: Chapter[]; skipped?: number }
 export interface Option { id: string; name: string }
-export type Mode = 'local' | 'edge' | 'clone'
+export type Mode = 'local' | 'edge' | 'clone' | 'cast'
+export const engineMode = (mode: Mode) => mode === 'cast' ? 'clone' : mode
 export interface Engine extends Option { voices: Option[]; mode: Mode; family?: string }
 export interface Profile extends Option { family: string; model: string; created: number }
 export interface Recording { file: File; transcript: string }

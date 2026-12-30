@@ -14,6 +14,7 @@ from books import MAX_CHAPTERS, MAX_CHARS, clean, chunks, title_of
 from voices import Cancelled, RenderError, SPEAKERS, find_ffmpeg, qwen_voice, stop_child
 from audio_sources import decode_reference, edge_voice
 from voice_library import VoiceLibrary
+from dialogue import prepare_cast
 
 FORMATS = {
     "mp3": ["-c:a", "libmp3lame", "-b:a", "96k"],
@@ -38,6 +39,8 @@ def validate(payload, engines):
         raise RenderError("請先確認允許將選取的文字傳送至 Microsoft Edge 語音服務。")
     if engine.get("mode") == "clone" and payload.get("ownVoice") is not True:
         raise RenderError("請先確認錄音是自己的聲音或已取得使用授權。")
+    if "cast" in payload and engine.get("mode") != "clone":
+        raise RenderError("多角色配音只接受本機 Qwen3-TTS Base 聲音庫。")
     preview = payload.get("preview") is True
     parts = payload.get("chapters")
     if not isinstance(parts, list) or not 1 <= len(parts) <= MAX_CHAPTERS:
@@ -50,7 +53,7 @@ def validate(payload, engines):
         body = clean(part["text"])
         if not body or not re.search(r"\w", body):
             raise RenderError("已選章節含有空白或僅有標點，請先校訂或取消勾選。")
-        if preview:
+        if preview and "cast" not in payload:
             lines = (line for line in body.splitlines() if re.search(r"\w", line))
             body = ""
             for line in lines:
@@ -62,7 +65,7 @@ def validate(payload, engines):
         if count > MAX_CHARS:
             raise RenderError("選取內容超過 200 萬字，請分冊生成。")
         chapters.append((title_of(part["title"]) or "正文", body))
-        if preview:
+        if preview and "cast" not in payload:
             break
     title = payload.get("title")
     meta = dict(id=uuid.uuid4().hex, title=title_of(title) if isinstance(title, str) else "有聲書",
@@ -114,6 +117,16 @@ def speech_segments(text, driver):
         yield block
 
 
+def voice_segments(text, driver):
+    if driver == "cast":
+        for slot, turn in text:
+            for piece in speech_segments(turn, "qwen"):
+                yield slot, piece
+    else:
+        for piece in speech_segments(text, driver):
+            yield None, piece
+
+
 def encode(job, chapters, folder, output, cancel, update, driver, speaker):
     ffmpeg = find_ffmpeg()
     if not ffmpeg:
@@ -129,7 +142,8 @@ def encode(job, chapters, folder, output, cancel, update, driver, speaker):
         try:
             for index, (label, text) in enumerate(chapters, 1):
                 start = round(frames * 1000 / (rate * speed))
-                for piece in speech_segments(text, driver):
+                last_slot = None
+                for slot, piece in voice_segments(text, driver):
                     if cancel.is_set():
                         raise Cancelled
                     update(progress=min(96, int(done * 96 / job["chars"])),
@@ -137,11 +151,16 @@ def encode(job, chapters, folder, output, cancel, update, driver, speaker):
                     done += len(piece)
                     if not re.search(r"\w", piece):
                         continue
-                    pcm = speak(piece)
+                    pcm = speak(piece) if slot is None else speak(piece, slot)
                     if cancel.is_set():
                         raise Cancelled
                     if not pcm:
                         raise RenderError("模型未產生聲音，請確認所選語音支援書稿語言。")
+                    if last_slot is not None and slot != last_slot:
+                        gap = round(rate * .12)
+                        proc.stdin.write(b"\x00\x00" * gap)
+                        frames += gap
+                    last_slot = slot
                     proc.stdin.write(pcm)
                     frames += len(pcm) // 2
                 if index < len(chapters):
@@ -215,7 +234,15 @@ class Studio:
         if mode != "clone" and (upload is not None or payload.get("transcript")
                                 or payload.get("ownVoice") or "profileId" in payload):
             raise RenderError("個人錄音及聲音庫只能用於本機聲音複製。")
-        if mode == "clone":
+        if "cast" in payload:
+            if upload is not None or any(k in payload for k in ("transcript", "profileId", "allowOnline")):
+                raise RenderError("多角色配音只能使用已儲存的本機音色。")
+            chapters, profiles, roles = prepare_cast(payload, chapters, self.library, engine)
+            job.update(mode="cast", total=len(chapters), speaker=f"多角色配音 · {roles} 個聲部 · {len(profiles)} 種音色",
+                       chars=sum(len(text) for _, turns in chapters for _, text in turns))
+            driver = "cast"
+            speaker = partial(qwen_voice, config=engine["_runtime"], profiles=profiles)
+        elif mode == "clone":
             driver = "qwen"
             if "profileId" in payload:
                 if upload is not None or "transcript" in payload:

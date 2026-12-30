@@ -11,6 +11,7 @@ from waitress import serve
 from werkzeug.exceptions import HTTPException
 
 from catalog import search_path
+from dialogue import analyze
 from books import BookError, MAX_FILE, parse_book
 from render import Studio
 from voices import ROOT, RenderError, engines, find_ffmpeg
@@ -76,7 +77,7 @@ def create_app(data=None):
 
     def capabilities():
         public = [{k: value for k, value in e.items() if not k.startswith("_")} for e in studio.engines]
-        return dict(app="PageVox", version="1.2.0", engines=public, notes=notes,
+        return dict(app="PageVox", version="1.3.0", engines=public, notes=notes,
                     ready=bool(public and find_ffmpeg()), active=studio.current())
 
     @app.get("/api/studio")
@@ -107,6 +108,11 @@ def create_app(data=None):
         if not book or not book.filename:
             raise BookError("請先選擇電子書。")
         return jsonify(parse_book(book.filename, book.read(MAX_FILE + 1)))
+
+    @app.post("/api/dialogue")
+    def dialogue():
+        body = request.get_json()
+        return jsonify(analyze(body.get("chapters") if isinstance(body, dict) else None))
 
     @app.get("/api/voices")
     def voices():

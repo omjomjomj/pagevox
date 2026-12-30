@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, ChevronDown, Cloud, FileAudio, FolderSearch, HardDrive, Library, Mic, Monitor, Pencil, RotateCw, Save, Trash2, Upload, X } from 'lucide-react'
+import { Check, ChevronDown, Cloud, FileAudio, FolderSearch, HardDrive, Library, Mic, Monitor, Pencil, RotateCw, Save, Trash2, Upload, Users, X } from 'lucide-react'
 import { Dialog } from './common'
-import { api, describe, type Engine, type Mode, type Option, type Recording, type Profile, type ScanResult, type Settings } from './studio'
+import { api, describe, engineMode, type Engine, type Mode, type Option, type Recording, type Profile, type ScanResult, type Settings } from './studio'
 
 function Select({ label, choices, value, change }: {
   label: string; choices: Option[]; value: string; change: (id: string) => void
@@ -135,6 +135,7 @@ const sources = [
   { mode: 'local', label: '本機', Icon: Monitor },
   { mode: 'edge', label: 'Edge TTS', Icon: Cloud },
   { mode: 'clone', label: '我的聲音', Icon: Mic },
+  { mode: 'cast', label: '多角色', Icon: Users },
 ] as const
 
 export interface VoiceProps {
@@ -250,7 +251,7 @@ function VoiceLibrary({ voice, current }: { voice: VoiceProps; current?: Engine 
 
 export function VoiceSource(voice: VoiceProps) {
   const { engines, options, update, mode, switchMode, allowed, setAllowed } = voice
-  const choices = engines.filter(e => e.mode === mode)
+  const choices = engines.filter(e => e.mode === engineMode(mode))
   const current = choices.find(e => e.id === options.engine)
   return <>
     <div className="sources" role="group" aria-label="朗讀來源">
@@ -260,13 +261,13 @@ export function VoiceSource(voice: VoiceProps) {
         </button>)}
     </div>
     {!current ? <div className="unavailable">
-      <strong>{mode === 'clone' ? '需要 Qwen3-TTS Base 模型' : '尚未找到本機語音'}</strong>
+      <strong>{engineMode(mode) === 'clone' ? '需要 Qwen3-TTS Base 模型' : '尚未找到本機語音'}</strong>
       <p>請按上方「掃描模型」檢查資料夾，或選用 Edge TTS 線上朗讀。</p>
       <button className="text-link" onClick={() => switchMode('edge')}>改用 Edge TTS</button>
     </div> : <>
       {mode !== 'edge' && <Select label="本機模型" value={options.engine} choices={choices} change={id =>
         update({ ...options, engine: id, voice: choices.find(e => e.id === id)!.voices[0].id })} />}
-      {mode !== 'clone' && <Select label="朗讀聲音" value={options.voice} choices={current.voices}
+      {engineMode(mode) !== 'clone' && <Select label="朗讀聲音" value={options.voice} choices={current.voices}
         change={voice => update({ ...options, voice })} />}
       {mode === 'edge' && <div className="consent">
         <label className="permission"><input type="checkbox" checked={allowed} onChange={e => setAllowed(e.target.checked)} />

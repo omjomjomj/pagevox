@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { CircleHelp, X } from 'lucide-react'
-import type { Studio, Mode } from './studio'
+import { engineMode, type Studio, type Mode } from './studio'
 
 export function Wave() {
   return <svg viewBox="0 0 44 44" fill="none" className="wave" aria-hidden="true">
@@ -18,8 +18,8 @@ export function Header({ history, navigate, help, studio, mode }: {
       <button aria-current={history ? 'page' : undefined} onClick={() => navigate(true)}>生成紀錄</button>
     </nav>
     <div className="utilities">
-      <div className={studio?.ready && studio.engines.some(e => e.mode === mode) ? (mode === 'edge' ? 'cloud' : 'online') : 'offline'} role="status">
-        <i />{!studio ? '連線中' : !studio.ready ? '引擎尚未就緒' : mode === 'edge' ? '線上朗讀' : studio.engines.some(e => e.mode === mode) ? '本機引擎就緒' : '待設定模型'}
+      <div className={studio?.ready && studio.engines.some(e => e.mode === engineMode(mode)) ? (mode === 'edge' ? 'cloud' : 'online') : 'offline'} role="status">
+        <i />{!studio ? '連線中' : !studio.ready ? '引擎尚未就緒' : mode === 'edge' ? '線上朗讀' : studio.engines.some(e => e.mode === engineMode(mode)) ? '本機引擎就緒' : '待設定模型'}
       </div>
       <button className="icon-button" aria-label="使用說明" onClick={help}><CircleHelp /></button>
     </div>
@@ -60,6 +60,9 @@ export function Help({ close, notes }: { close: () => void; notes: string[] }) {
       <p>選擇 Qwen3-TTS Base，加入 3 至 30 秒的單人錄音。選填與內容一致的逐字稿有助於保留語氣。錄音只供本機模型使用。切換來源或重新整理會清除未儲存的錄音。</p>
       <h3>本機聲音庫</h3>
       <p>確認錄音後按「存入聲音庫」，命名並儲存。下次在「我的聲音」選擇名稱即可試聽或生成。可重新命名或刪除，已生成的檔案不受影響。音色特徵存放在本機，若有逐字稿，會一併儲存逐字稿及可還原錄音內容的語音編碼。</p>
+      <h3>多角色配音</h3>
+      <p>先在「我的聲音」儲存角色音色。選擇「多角色」會在本機按書中的引號、說話提示與角色標籤分段。按「校對台詞」可指定或新增說話者。推測結果請核對，未能判斷的「待確認」可逐段修改或統一指派一個聲音。</p>
+      <p>同一角色在全書共用音色，所有音色必須與同一個 Base 模型相容。可個別試聽角色或合併試聽前四個聲部。換書或重新整理會清除分角設定，修改章節會重新辨識該章。</p>
       <h3>Edge TTS</h3>
       <p>無需本機模型。確認同意後，試聽或生成時會將要朗讀的文字送往 Microsoft 線上語音服務。私人書稿請選本機模式。</p>
       <h3>下載有聲書</h3>
