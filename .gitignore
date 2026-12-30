@@ -1,0 +1,21 @@
+# Local state, books, voices and renders
+.pagevox*
+.env*
+.venv/
+data/
+*.epub
+*.pdf
+*.mp3
+*.m4b
+*.wav
+*.safetensors
+*.onnx
+*.stage
+*.log
+__pycache__/
+.pytest_cache/
+*.py[cod]
+node_modules/
+dist/
+.DS_Store
+.vscode/

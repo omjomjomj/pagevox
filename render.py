@@ -1,0 +1,262 @@
+"""Stream speech to FFmpeg and publish a book only when encoding succeeds."""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import threading
+import time
+import uuid
+
+from books import MAX_CHAPTERS, MAX_CHARS, clean, chunks, title_of
+from voices import Cancelled, RenderError, SPEAKERS, find_ffmpeg, stop_child
+
+FORMATS = {
+    "mp3": ["-c:a", "libmp3lame", "-b:a", "96k"],
+    "m4b": ["-c:a", "aac", "-b:a", "80k", "-f", "ipod"],
+    "wav": ["-c:a", "pcm_s16le", "-rf64", "auto"],
+}
+
+
+def validate(payload, engines):
+    if not isinstance(payload, dict):
+        raise RenderError("請檢查朗讀設定。")
+    engine = next((e for e in engines if e["id"] == payload.get("engine")), None)
+    if not engine:
+        raise RenderError("找不到指定的本機模型。")
+    voice = next((v for v in engine["voices"] if v["id"] == payload.get("voice")), None)
+    speed = payload.get("speed")
+    fmt = payload.get("format")
+    if (not voice or type(speed) not in (float, int) or not 0.6 <= speed <= 1.5
+            or not isinstance(fmt, str) or fmt not in FORMATS):
+        raise RenderError("請確認聲音、語速與輸出格式。")
+    preview = payload.get("preview") is True
+    parts = payload.get("chapters")
+    if not isinstance(parts, list) or not 1 <= len(parts) <= MAX_CHAPTERS:
+        raise RenderError("請選擇 1 到 3,000 個章節。")
+    chapters = []
+    count = 0
+    for part in parts:
+        if not isinstance(part, dict) or not all(isinstance(part.get(k), str) for k in ("title", "text")):
+            raise RenderError("章節資料不完整。")
+        body = clean(part["text"])
+        if not body or not re.search(r"\w", body):
+            raise RenderError("已選章節含有空白或僅有標點，請先校訂或取消勾選。")
+        if preview:
+            lines = (line for line in body.splitlines() if re.search(r"\w", line))
+            body = ""
+            for line in lines:
+                body += (" " if body else "") + line
+                if len(body) >= 48:
+                    break
+            body = body[:48]
+        count += len(body)
+        if count > MAX_CHARS:
+            raise RenderError("選取內容超過 200 萬字，請分冊生成。")
+        chapters.append((title_of(part["title"]) or "正文", body))
+        if preview:
+            break
+    title = payload.get("title")
+    meta = dict(id=uuid.uuid4().hex, title=title_of(title) if isinstance(title, str) else "有聲書",
+                engine=engine["id"], model=engine["name"], voice=voice["id"], speaker=voice["name"],
+                speed=speed, format="mp3" if preview else fmt, preview=preview,
+                created=int(time.time()), total=len(chapters), chars=count,
+                status="running", progress=0, message="正在載入本機模型")
+    return meta, chapters
+
+
+def ff_escape(text):
+    return re.sub(r"([\\=;#])", r"\\\1", title_of(text))
+
+
+def remux(ffmpeg, source, output, marks, title, cancel):
+    meta = source.with_suffix(".ffmeta")
+    sections = [";FFMETADATA1", "title=" + ff_escape(title)]
+    for label, start, end in marks:
+        sections += ["[CHAPTER]", "TIMEBASE=1/1000", f"START={start}", f"END={end}",
+                     "title=" + ff_escape(label)]
+    meta.write_text("\n".join(sections) + "\n", encoding="utf-8")
+    cmd = [ffmpeg, "-v", "error", "-nostdin", "-i", str(source), "-f", "ffmetadata",
+           "-i", str(meta), "-map", "0:a:0", "-map_metadata", "1", "-map_chapters", "1",
+           "-c:a", "copy", "-movflags", "+faststart", "-f", "ipod", str(output)]
+    proc = subprocess.Popen(cmd, stderr=subprocess.DEVNULL)
+    try:
+        while proc.poll() is None:
+            if cancel.wait(.1):
+                raise Cancelled
+        if proc.returncode:
+            raise RenderError("無法寫入 M4B 章節標記，請檢查 FFmpeg 和磁碟空間。")
+    finally:
+        stop_child(proc)
+
+
+def encode(job, chapters, folder, output, cancel, update):
+    ffmpeg = find_ffmpeg()
+    if not ffmpeg:
+        raise RenderError("找不到 FFmpeg，請完成安裝再試。")
+    fmt, speed = job["format"], job["speed"]
+    encoded = folder / "speech.m4b" if fmt == "m4b" else output
+    marks, frames, done = [], 0, 0
+    limit = 110 if job["engine"] == "qwen" else 700
+    with SPEAKERS[job["engine"]](job["voice"], folder, cancel) as (rate, speak):
+        cmd = [ffmpeg, "-v", "error", "-nostdin", "-f", "s16le", "-ac", "1",
+               "-ar", str(rate), "-i", "pipe:0", "-af", f"atempo={speed}",
+               "-metadata", "title=" + job["title"], *FORMATS[fmt], str(encoded)]
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        try:
+            for index, (label, text) in enumerate(chapters, 1):
+                start = round(frames * 1000 / (rate * speed))
+                for piece in chunks(text, limit):
+                    if cancel.is_set():
+                        raise Cancelled
+                    update(progress=min(96, int(done * 96 / job["chars"])),
+                           message=f"正在朗讀第 {index} / {len(chapters)} 章")
+                    done += len(piece) + 1
+                    if not re.search(r"\w", piece):
+                        continue
+                    pcm = speak(piece)
+                    if cancel.is_set():
+                        raise Cancelled
+                    if not pcm:
+                        raise RenderError("模型未產生聲音，請確認所選語音支援書稿語言。")
+                    proc.stdin.write(pcm)
+                    frames += len(pcm) // 2
+                if index < len(chapters):
+                    silence = round(rate * .65)
+                    proc.stdin.write(b"\x00\x00" * silence)
+                    frames += silence
+                marks.append((label, start, round(frames * 1000 / (rate * speed))))
+            if not frames:
+                raise RenderError("未產生語音，請檢查章節內容。")
+            update(progress=97, message="正在封裝音檔")
+            proc.stdin.close()
+            deadline = time.monotonic() + 120
+            while proc.poll() is None:
+                if cancel.wait(.1):
+                    raise Cancelled
+                if time.monotonic() > deadline:
+                    raise RenderError("音檔封裝逾時，請確認磁碟的可用空間。")
+            if proc.returncode:
+                raise RenderError("音檔編碼失敗，請檢查 FFmpeg 和磁碟空間。")
+        finally:
+            stop_child(proc)
+    if cancel.is_set():
+        raise Cancelled
+    if fmt == "m4b":
+        remux(ffmpeg, encoded, output, marks, job["title"], cancel)
+    if output.stat().st_size < 128:
+        raise RenderError("音檔不完整，請重新生成。")
+
+
+class Studio:
+    """A single local render slot prevents concurrent model loads on one GPU."""
+    def __init__(self, data, engines):
+        self.data = Path(data).resolve()
+        self.data.mkdir(parents=True, exist_ok=True)
+        self.engines = engines
+        self.lock = threading.Lock()
+        self.active = None
+        self.cancel = None
+        self.recent = {}
+        self.history()  # Expire old previews even if the history tab is never opened.
+
+    def start(self, payload):
+        job, chapters = validate(payload, self.engines)
+        with self.lock:
+            if self.active:
+                raise RenderError("已有工作進行中，請稍候或先取消。")
+            self.active, self.cancel = job, threading.Event()
+            threading.Thread(target=self._run, args=(job, chapters, self.cancel),
+                             daemon=True, name="pagevox-render").start()
+            return dict(job)
+
+    def _run(self, job, chapters, cancel):
+        def update(**values):
+            with self.lock:
+                job.update(values)
+        try:
+            with tempfile.TemporaryDirectory(prefix=".render-", dir=self.data, ignore_cleanup_errors=True) as temp:
+                folder = Path(temp)
+                ready = folder / "ready"
+                ready.mkdir()
+                output = ready / ("audio." + job["format"])
+                encode(job, chapters, folder, output, cancel, update)
+                finished = dict(job, status="done", progress=100, size=output.stat().st_size,
+                                message="試聽已就緒" if job["preview"] else "有聲書已完成")
+                (ready / "info.json").write_text(json.dumps(finished, ensure_ascii=False), encoding="utf-8")
+                with self.lock:
+                    if cancel.is_set():
+                        raise Cancelled
+                    os.replace(ready, self.data / job["id"])
+                    job.update(finished)
+                    self.active = self.cancel = None
+        except Cancelled:
+            update(status="cancelled", message="已取消生成")
+        except RenderError as exc:
+            update(status="failed", message=str(exc))
+        except Exception as exc:
+            print("Render failed:", type(exc).__name__, flush=True)
+            update(status="failed", message="合成失敗，請檢查語音引擎與可用磁碟空間。")
+        finally:
+            with self.lock:
+                if job["status"] != "done":
+                    self.recent[job["id"]] = dict(job)
+                    if len(self.recent) > 50:
+                        self.recent.pop(next(iter(self.recent)))
+                if self.active is job:
+                    self.active = self.cancel = None
+
+    def current(self):
+        with self.lock:
+            return dict(self.active) if self.active else None
+
+    def stop(self, key):
+        with self.lock:
+            if self.active and self.active["id"] == key and self.active["status"] == "running":
+                self.cancel.set()
+                self.active["message"] = "正在取消"
+                return True
+            return False
+
+    def get(self, key):
+        if not re.fullmatch("[0-9a-f]{32}", key):
+            return None
+        with self.lock:
+            if self.active and self.active["id"] == key:
+                return dict(self.active)
+            if key in self.recent:
+                return self.recent[key]
+        try:
+            info = json.loads((self.data / key / "info.json").read_text(encoding="utf-8"))
+            if info["id"] == key and info["format"] in FORMATS:
+                return info
+        except (OSError, KeyError, ValueError, TypeError):
+            pass
+        return None
+
+    def delete(self, key):
+        item = self.get(key)
+        if not item or item["status"] != "done":
+            return False
+        with self.lock:
+            folder = self.data / key
+            (folder / ("audio." + item["format"])).unlink(missing_ok=True)
+            (folder / "info.json").unlink(missing_ok=True)
+            folder.rmdir()
+            self.recent.pop(key, None)
+            return True
+
+    def history(self):
+        items = []
+        for path in self.data.glob("*/info.json"):
+            item = self.get(path.parent.name)
+            if item and item["status"] == "done":
+                if not item["preview"]:
+                    items.append(item)
+                elif time.time() - item["created"] > 86400:
+                    try:
+                        self.delete(item["id"])
+                    except OSError:
+                        pass
+        return sorted(items, key=lambda x: x["created"], reverse=True)

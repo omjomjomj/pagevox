@@ -1,0 +1,6 @@
+{
+  "python": "D:/TTS/venv/Scripts/python.exe",
+  "model": "D:/TTS/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+  "base": "D:/TTS/Qwen3-TTS-12Hz-1.7B-Base",
+  "device": "cuda:0"
+}

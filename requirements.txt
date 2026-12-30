@@ -1,0 +1,7 @@
+Flask>=3.1.2,<4
+waitress>=3.0.2,<4
+beautifulsoup4>=4.14,<5
+defusedxml==0.7.1
+opencc-python-reimplemented==0.1.7
+pypdf>=6.10.2,<8
+pywin32>=311; sys_platform == 'win32'

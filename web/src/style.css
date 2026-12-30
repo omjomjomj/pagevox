@@ -1,0 +1,245 @@
+/* A 96rem editing surface. Scale the desk together on shorter laptop screens. */
+:root {
+  font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  color: #251b15;
+  background: #faf9f6;
+  font-size: clamp(11px, min(1.041667vw, 1.5625vh), 16px);
+  font-synthesis: none;
+  --ink: #271911;
+  --soft: #575452;
+  --line: #d1c8c1;
+  --paper: #fffefd;
+  --accent: #d94d1e;
+  --focus: #9c3916;
+  --gap: 1.35rem;
+}
+* { box-sizing: border-box }
+body, h1, h2, h3, p, fieldset { margin: 0 }
+body { min-width: 300px; font-size: 1.43rem; line-height: 1.5 }
+button, input, textarea, select { font: inherit; color: inherit; min-width: 0 }
+button, a { -webkit-tap-highlight-color: transparent }
+button { cursor: pointer; padding: 0; background: none; border: 0 }
+button, .button { transition: color .14s, background-color .14s, border-color .14s, opacity .14s }
+button:disabled, fieldset:disabled, input:disabled { cursor: not-allowed; opacity: .58 }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: .18rem }
+a { text-decoration: none; color: inherit }
+svg { display: block; width: 1.5em; height: 1.5em; flex-shrink: 0; stroke-width: 1.7 }
+h1, h2, h3 { color: var(--ink); font-weight: 800; line-height: 1.28 }
+h1 { margin: 2.08rem .75rem 1.92rem; font-size: 3.05rem; letter-spacing: .035em }
+h2 { font-size: 2.04rem; letter-spacing: .025em }
+h3 { font-size: 1.8rem; letter-spacing: .015em }
+.container { width: min(95.834%, 92rem); margin-inline: auto }
+.row { display: flex; align-items: center; justify-content: space-between; gap: .8rem }
+header { border-bottom: 1px solid #bfb6b0 }
+.topbar, .brand, nav, .utilities, .utilities div { display: flex; align-items: center }
+.topbar { height: 5.05rem; padding: 0 .25rem 0 .8rem }
+.brand {
+  font: bold 2.85rem/.92 "Times New Roman", Georgia, serif;
+  letter-spacing: -.02em;
+  gap: 1rem;
+  padding-right: 2.9rem;
+  border-right: 1px solid var(--line);
+}
+.wave { width: 1.35em; height: 1.35em }
+.brand .wave { height: 2.7rem; width: 2.7rem; color: var(--accent) }
+nav { height: 100%; gap: 2.25rem; margin-left: 2.5rem }
+nav button { position: relative; height: 100%; padding: 0 .82rem; font-size: 1.63rem; font-weight: 500 }
+nav button[aria-current] { font-weight: 750 }
+nav button[aria-current]::after {
+  content: ""; position: absolute; inset: auto 0 .43rem; height: .33rem;
+  border-radius: 1rem; background: var(--accent);
+}
+.utilities { margin-left: auto; gap: 1.65rem }
+.utilities div { gap: .75rem; padding-right: 1.75rem; border-right: 1px solid var(--line); font-weight: 500 }
+.utilities i { display: block; width: .92rem; height: .92rem; border-radius: 50%; background: #a96a0c }
+.utilities .online i { background: #398339 }
+.icon-button { display: inline-grid; place-items: center; min-width: 2.4rem; min-height: 2.4rem; flex-shrink: 0 }
+.icon-button svg { width: 2.15rem; height: 2.15rem; stroke-width: 1.45 }
+main { padding-bottom: 2.4rem }
+.workspace { display: grid; grid-template-columns: minmax(0, 63%) minmax(0, 1fr); gap: var(--gap) }
+.manuscript { display: flex; flex-direction: column; gap: var(--gap); min-width: 0 }
+.dropzone {
+  position: relative; isolation: isolate; display: flex; align-items: center; padding: 0 0 0 5.7%;
+  min-height: 23.25rem; border: 2px dashed #e66638; background: #fff2e5; border-radius: 1.55rem;
+  transition: background-color .14s;
+}
+.dropzone:focus-within { border-color: var(--focus) }
+.dropzone.dragging { background: #ffe2c9; border-style: solid }
+.dropzone > div { z-index: 1 }
+.dropzone h2 { font-size: 2.5rem; letter-spacing: .03em }
+.dropzone p { font-size: 1.56rem; color: var(--soft); margin: .65rem 0 1.85rem; font-weight: 450 }
+.dropzone img {
+  position: absolute; pointer-events: none; right: 0; bottom: 1.5%; width: 58.3%;
+  height: 95%; object-fit: fill; object-position: bottom center;
+}
+.button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 1.1rem;
+  min-height: 4.55rem; border-radius: .82rem; font-size: 1.76rem; font-weight: 700;
+  line-height: 1.35; padding: .65rem 1.75rem; border: 2px solid transparent;
+}
+.button svg { width: 1.35em; height: 1.35em }
+.button.dark { color: #fff; background: var(--ink); padding-inline: 2.25rem; min-height: 4.3rem; font-size: 1.68rem }
+.primary { background: var(--accent); color: white }
+.secondary { border-color: var(--accent); background: var(--paper) }
+.secondary svg { stroke-width: 1.6 }
+.panel { min-width: 0; background: var(--paper); border: 1px solid var(--line); border-radius: 1.05rem }
+.chapters { padding: 0 1.5rem .75rem; min-height: 23.75rem; flex: 1 }
+.chapter-head, .book-title { border-bottom: 1px solid var(--line); padding: 0 .33rem }
+.chapter-head { min-height: 4.7rem }
+.chapter-head span { font-weight: 500; color: #443e38 }
+.book-title { padding-inline: .6rem; min-height: 5rem; gap: 1rem }
+.book-title > div, .book-title label, .chapter, .chapter button { display: flex; align-items: center }
+.book-title > div { gap: 1.18rem; min-width: 0 }
+.book-title > div svg { width: 2.65rem; height: 2.65rem; stroke-width: 1.35 }
+.book-title h3, .chapter .name, .result strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.book-title small {
+  flex: none; padding: .18rem .65rem; border-radius: .55rem; font-weight: 600; color: #aa4017;
+  font-size: 1.29rem; background: #ffe8cf;
+}
+.book-title label { gap: .82rem; cursor: pointer; white-space: nowrap }
+.checkbox { position: relative; display: inline-grid; place-items: center; flex-shrink: 0 }
+.checkbox input {
+  width: 1.88rem; height: 1.88rem; margin: 0; border: 1.5px solid #afa49a; border-radius: .3rem;
+  appearance: none; cursor: pointer; background: var(--paper);
+}
+.checkbox input:is(:checked, :indeterminate) { border-color: var(--accent); background: var(--accent) }
+.checkbox svg { pointer-events: none; position: absolute; width: 1.55rem; height: 1.55rem; stroke-width: 3; color: white }
+.chapter-list { max-height: 26.25rem; overflow-y: auto; scrollbar-width: thin }
+.chapter { gap: 2.25rem; min-height: 4.38rem; padding-inline: .6rem .2rem; content-visibility: auto; contain-intrinsic-block-size: 4.38rem }
+.chapter + .chapter { border-top: 1px solid var(--line) }
+.chapter button { min-width: 0; flex: 1; font-size: 1.51rem; font-weight: 500; min-height: 3.6rem; text-align: left }
+.number, .count { font-weight: 400; color: #464240; font-variant-numeric: tabular-nums }
+.number { min-width: 4.1rem }
+.count { font-size: 1.39rem; margin-left: auto; white-space: nowrap; padding-left: .7rem }
+.chapter button svg { margin-left: 2.45rem; width: 1.91rem; height: 1.91rem }
+.settings { padding: 0 1.6rem 1.95rem 1.75rem; display: flex; flex-direction: column }
+.settings h2 {
+  display: flex; align-items: center; gap: 1.12rem; height: 5.05rem; border-bottom: 1px solid var(--line);
+  margin-bottom: 1.04rem; padding-left: .1rem;
+}
+.settings h2 svg { width: 2.86rem; height: 2.86rem; stroke-width: 1.35 }
+fieldset { display: grid; gap: 1.1rem; border: none; padding: 0; min-width: 0 }
+.field { display: grid; gap: .45rem; min-width: 0; font-weight: 600 }
+.select-wrap { position: relative; min-width: 0 }
+select, .editor input, textarea {
+  display: block; appearance: none; width: 100%; border: 1.5px solid #bdb4ac;
+  border-radius: .66rem; background: transparent; font-weight: 450; padding: 0 1.1rem; height: 3.25rem;
+}
+select { padding-right: 3rem; cursor: pointer; text-overflow: ellipsis; color: #191412 }
+.select-wrap svg { position: absolute; top: 50%; right: .92rem; transform: translateY(-50%); width: 1.35em; pointer-events: none }
+.speed { margin-top: .32rem; gap: .46rem }
+.speed output { font-weight: 450; color: #3e3936; font-variant-numeric: tabular-nums }
+input[type=range] {
+  border: 0; border-radius: 1rem; height: .44rem; margin: .76rem .08rem 1.05rem;
+  background: linear-gradient(var(--accent), var(--accent)) no-repeat #cbcbcb;
+  cursor: pointer; appearance: none; outline-offset: .6rem;
+}
+input[type=range]::-webkit-slider-thumb { appearance: none; width: 1.45rem; height: 1.45rem; background: var(--accent); border-radius: 50% }
+input[type=range]::-moz-range-thumb { width: 1.45rem; height: 1.45rem; background: var(--accent); border: none; border-radius: 50% }
+.formats { margin-top: .15rem; gap: .75rem }
+.segments { display: flex; height: 3.3rem; border: 1.5px solid #bdb4ac; border-radius: .76rem; background: #faf9f7 }
+.segments button { flex: 1; font-weight: 550; font-size: 1.42rem; margin: -1px 0 }
+.segments button + button { border-left: 1px solid #bdb4ac }
+.segments button:first-child { border-radius: .72rem 0 0 .72rem; margin-left: -1px }
+.segments button:last-child { border-radius: 0 .72rem .72rem 0; margin-right: -1px }
+.segments button[aria-pressed=true] { background: var(--accent); color: white; border-color: var(--accent) }
+.actions { margin-top: auto; display: grid; gap: 1.2rem; padding-top: 2.3rem }
+.actions, .result, .player, .result strong { min-width: 0; max-width: 100% }
+.progress, .result, .player { display: grid; gap: .8rem }
+progress { width: 100%; height: .95rem; accent-color: var(--accent) }
+audio { display: block; width: 100%; min-width: 0; height: 3.5rem }
+.notice, [role=alert] { color: #8b371c }
+.notice { margin-bottom: 1.35rem; padding: .9rem 1.25rem; border: 1px solid #efc1ac; background: #fff2e5; border-radius: .9rem }
+dialog { width: min(90vw, 49rem); max-height: 90vh; border-radius: 1.3rem; background: var(--paper); color: inherit; border: none; padding: 0 }
+dialog::backdrop { background: rgb(32 23 17 / 38%) }
+.dialog-body { padding: 1.8rem 2.15rem; overflow-wrap: anywhere }
+.dialog-head { margin-bottom: 1.3rem }
+.editor, .editor label { display: grid; gap: .7rem }
+.editor { gap: 1.15rem }
+.editor input, textarea { background: white }
+textarea { height: min(38vh, 24rem); line-height: 1.8; resize: vertical; padding: .9rem 1.1rem }
+.help h3 { font-size: 1.55rem; margin: 1.25rem 0 .3rem }
+.help p, .history-item p { font-size: 1.25rem; color: var(--soft); line-height: 1.75 }
+.confirm { margin-top: 1.5rem }
+.history-list { padding: 1.2rem 2rem }
+.history-item { display: grid; grid-template-columns: 1fr 48% auto; align-items: center; gap: 2rem; padding: 1.8rem 0; overflow-wrap: anywhere }
+.history-item + .history-item { border-top: 1px solid var(--line) }
+.history-item h2 { margin-bottom: .45rem; font-size: 1.65rem }
+.history-item .player { display: flex; align-items: center }
+.history-item .button, .confirm .button, .editor .button { font-size: 1.42rem; flex: none; min-height: 3.5rem; padding-inline: 1.3rem; gap: .6rem }
+.empty { display: grid; justify-items: center; padding: 7rem 0; gap: 2rem; text-align: center }
+.empty .wave { width: 4rem; height: 4rem; color: var(--accent) }
+.text-link { text-decoration: underline; color: var(--focus) }
+@media (hover:hover) {
+  .primary:not(:disabled):hover { background: #bd411b }
+  .secondary:not(:disabled):hover, .segments button[aria-pressed=false]:hover { background: #fff1e6 }
+  .dark:not(:disabled):hover { background: #463125 }
+  nav button:hover, .icon-button:hover, .chapter button:not(:disabled):hover { color: var(--focus) }
+}
+@media (max-width: 1050px) {
+  .container { width: 95% }
+  .dropzone { padding-left: 4% }
+  .dropzone h2 { font-size: 2.15rem }
+  .dropzone img { width: 54%; object-fit: contain; object-position: center }
+  .settings { padding-inline: 1.35rem }
+  .history-item .player { display: grid }
+}
+@media (max-width: 830px) {
+  :root { font-size: 11.2px }
+  .container { width: min(92%, 60rem) }
+  .workspace { grid-template-columns: minmax(0,1fr) }
+  .topbar { height: auto; flex-wrap: wrap; padding: 1.15rem 0 0; gap: .75rem }
+  .brand { font-size: 2.2rem; padding: 0; border: none; gap: .65rem }
+  .brand .wave { width: 2.2rem; height: 2.2rem }
+  .utilities { gap: .7rem }
+  .utilities div { font-size: 1.18rem; padding-right: .8rem; gap: .46rem }
+  .utilities i { height: .73rem; width: .73rem }
+  nav { order: 3; margin: 0; gap: 1.4rem; height: 3.85rem; width: 100% }
+  nav button { font-size: 1.42rem; padding: 0 .5rem }
+  nav button[aria-current]::after { bottom: 0; height: .28rem }
+  h1 { font-size: 2.35rem; margin: 1.65rem 0 1.4rem }
+  h2 { font-size: 1.8rem }
+  .dropzone { min-height: clamp(16rem, 40vw, 22rem); padding-left: 5% }
+  .dropzone h2 { font-size: clamp(1.55rem, 4.5vw, 2.42rem) }
+  .dropzone p { font-size: clamp(1.1rem, 3vw, 1.55rem); margin: .55rem 0 1.45rem }
+  .dropzone img { width: 50%; right: .15rem }
+  .button.dark { min-height: 3.8rem; font-size: 1.4rem; padding-inline: 1.2rem; gap: .7rem }
+  .settings { padding-inline: 1.6rem }
+  select, .segments { height: 3.9rem }
+  fieldset { gap: 1.5rem }
+  .actions { padding-top: 2rem }
+  .history-list { padding: .75rem 1.5rem }
+  .history-item { grid-template-columns: 1fr auto; gap: .8rem }
+  .history-item .player { grid-row: 2; grid-column: 1/-1 }
+  .history-item .icon-button { grid-column: 2; grid-row: 1 }
+}
+@media (max-width: 540px) {
+  .dropzone { border-width: 1px; padding-left: 4%; min-height: 15.2rem }
+  .dropzone img { width: 48%; right: 0 }
+  .chapters { padding-inline: 1rem; min-height: auto }
+  .chapter-head, .book-title { padding: 0 .15rem; min-height: 4.45rem }
+  .chapter-head span, .book-title label { font-size: 1.25rem }
+  .book-title > div { gap: .62rem }
+  .book-title h3 { font-size: 1.53rem }
+  .book-title > div svg { width: 2rem; height: 2rem }
+  .book-title small { font-size: 1.12rem; padding-inline: .5rem }
+  .chapter { gap: .8rem; padding: 0 .14rem }
+  .chapter button { font-size: 1.34rem }
+  .number { min-width: 2.5rem; font-size: 1.16rem }
+  .count { font-size: 1.11rem }
+  .chapter button svg { margin-left: .33rem; width: 1.55rem }
+  .dialog-body { padding: 1.65rem }
+  .editor input, textarea, select { font-size: 16px }
+  .settings { padding-inline: 1.25rem }
+  .settings h2 svg { width: 2.35rem }
+}
+@media (max-width: 365px) {
+  .brand { font-size: 1.95rem }
+  .utilities div { font-size: 1.02rem }
+  .dropzone img { width: 43% }
+  .dropzone h2 { font-size: 1.4rem }
+  .dropzone p { font-size: 1.02rem }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important }
+}
