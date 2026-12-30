@@ -19,6 +19,14 @@ def install(*requirements):
     subprocess.run([sys.executable, "-m", "pip", "install", *requirements], check=True)
 
 
+def check_studio():
+    from app import create_app
+    response = create_app().test_client().get("/api/studio")
+    if response.status_code != 200 or not response.json["ready"]:
+        raise SystemExit("No local voice found. Configure a Windows voice or .pagevox.json.")
+    print("PageVox is ready.")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true", help="Prepare and verify without starting the server")
@@ -52,13 +60,9 @@ def main():
         subprocess.run([npm, "ci", "--no-audit", "--no-fund"], cwd=ROOT / "web", check=True)
         subprocess.run([npm, "run", "build"], cwd=ROOT / "web", check=True)
 
-    from app import create_app
     if args.check:
-        response = create_app().test_client().get("/api/studio")
-        if response.status_code != 200 or not response.json["ready"]:
-            raise SystemExit("No local voice found. Configure a Windows voice or .pagevox.json.")
-        print("PageVox is ready.")
-        return 0
+        # Like the real server, start after pip has installed pywin32's .pth hooks.
+        return subprocess.call([sys.executable, "-c", "from start import check_studio; check_studio()"])
 
     import socket
     import webbrowser
