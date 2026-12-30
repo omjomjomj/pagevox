@@ -144,6 +144,16 @@ class SpeechTests(unittest.TestCase):
             self.finish(self.send({**BOOK, "allowOnline": True}))
             network.assert_awaited_once_with(BOOK["chapters"][0]["text"], BOOK["voice"])
 
+    def test_edge_retries_same_voice_and_reports_no_audio(self):
+        from edge_tts.exceptions import NoAudioReceived
+        failure = NoAudioReceived("No audio")
+        with patch("audio_sources._read_edge", new_callable=AsyncMock, side_effect=failure) as network, \
+             patch("audio_sources.asyncio.sleep", new_callable=AsyncMock):
+            with self.assertRaisesRegex(RenderError, "其他聲音"):
+                asyncio.run(_request("早安", BOOK["voice"], threading.Event()))
+            self.assertEqual(network.await_count, 3)
+            self.assertTrue(all(c.args == ("早安", BOOK["voice"]) for c in network.await_args_list))
+
     def test_edge_cancellation_and_bounded_segments(self):
         stop = threading.Event()
         stop.set()

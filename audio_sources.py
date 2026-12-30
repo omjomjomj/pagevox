@@ -15,14 +15,14 @@ FORMATS = {".mp3": "mp3", ".wav": "wav", ".flac": "flac", ".ogg": "ogg", ".opus"
 EDGE = {
     "zh-TW-HsiaoChenNeural": "曉臻 · 台灣華語（女）",
     "zh-TW-HsiaoYuNeural": "曉雨 · 台灣華語（女）",
-    "zh-TW-YunJheNeural": "雲哲 · 台灣華語（男）",
     "zh-HK-HiuMaanNeural": "HiuMaan · 香港粵語（女）",
     "zh-HK-WanLungNeural": "WanLung · 香港粵語（男）",
     "zh-CN-XiaoxiaoNeural": "曉曉 · 普通話（女）",
     "zh-CN-YunxiNeural": "雲希 · 普通話（男）",
     "en-US-JennyNeural": "Jenny · 美式英語（女）",
     "en-US-GuyNeural": "Guy · 美式英語（男）",
-    "en-GB-SoniaNeural": "Sonia · 英式英語（女）",
+    "en-GB-HollieNeural": "Hollie · 英式英語（女）",
+    "en-GB-OliverNeural": "Oliver · 英式英語（男）",
     "ja-JP-NanamiNeural": "Nanami · 日語（女）",
     "ja-JP-KeitaNeural": "Keita · 日語（男）",
     "ko-KR-SunHiNeural": "SunHi · 韓語（女）",
@@ -100,6 +100,9 @@ async def _request(text, voice, cancel):
             raise
         except Exception as exc:
             if attempt == 2:
+                from edge_tts.exceptions import NoAudioReceived
+                if isinstance(exc, NoAudioReceived):
+                    raise RenderError("Edge TTS 沒有回傳語音。請選擇符合書稿語言的其他聲音，再試聽一次。") from exc
                 raise RenderError("Edge TTS 無法完成朗讀。請檢查網路連線，稍後重試或選擇本機聲音。") from exc
             for _ in range(10 * (attempt + 1)):
                 if cancel.is_set():
